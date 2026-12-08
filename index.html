@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Queen</title>
+  <meta name="theme-color" content="#0e1116">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="icon.svg" alt="" width="26" height="26">
+      <span>Queen</span>
+    </div>
+    <nav class="tabs">
+      <button data-view="ride" class="active">Sürüş</button>
+      <button data-view="workouts">Antrenmanlar</button>
+      <button data-view="history">Geçmiş</button>
+      <button data-view="settings">Ayarlar</button>
+    </nav>
+    <div class="devices">
+      <button class="dev" data-dev="trainer" title="Trainer bağla / ayır"><span class="dot"></span><span class="dev-label">Trainer</span><span class="dev-val"></span></button>
+      <button class="dev" data-dev="hr" title="Nabız bağla / ayır"><span class="dot"></span><span class="dev-label">Nabız</span><span class="dev-val"></span></button>
+      <button class="dev" data-dev="cad" title="Kadans sensörü (opsiyonel)"><span class="dot"></span><span class="dev-label">Kadans</span><span class="dev-val"></span></button>
+    </div>
+  </header>
+
+  <div id="banners"></div>
+
+  <main>
+    <!-- SÜRÜŞ -->
+    <section id="view-ride" class="view">
+      <div id="ride-setup" class="setup">
+        <div class="card setup-main">
+          <div class="lbl">Seçili antrenman</div>
+          <h2 id="s-name">—</h2>
+          <div class="muted" id="s-meta"></div>
+          <canvas id="s-chart" class="chart"></canvas>
+          <div class="row">
+            <button class="btn primary big" id="s-start">Başlat</button>
+            <button class="btn" id="s-change">Antrenman seç</button>
+            <button class="btn" id="s-free">Serbest sürüş</button>
+          </div>
+        </div>
+        <div class="card setup-devices">
+          <div class="lbl">Cihazlar</div>
+          <div class="devlist" id="s-devices"></div>
+          <p class="hint">Koros saatinde <b>nabız yayınını</b> (HR Broadcast) aç, sonra <b>Nabız</b>'a tıklayıp listeden saatini seç.</p>
+          <p class="hint">Trainer'ı başka bir uygulamaya bağlıysa (telefondaki MyWhoosh gibi) önce oradan ayır. Bluetooth cihazı aynı anda tek uygulamaya bağlanabilir.</p>
+        </div>
+        <div class="card icu-plan" id="s-plan" hidden></div>
+      </div>
+
+      <div id="ride-hud" class="hud" hidden>
+        <div class="hud-top">
+          <div class="card seg-card">
+            <div class="lbl" id="h-seg-label">—</div>
+            <div class="big" id="h-seg-rem">0:00</div>
+            <div class="bar"><div id="h-seg-bar"></div></div>
+            <div class="seg-stats">
+              <div><span class="k">Ort. güç</span><span class="v" id="h-seg-p">--</span></div>
+              <div><span class="k">Ort. nabız</span><span class="v" id="h-seg-hr">--</span></div>
+              <div><span class="k">Ort. kadans</span><span class="v" id="h-seg-c">--</span></div>
+            </div>
+          </div>
+          <div class="card power-card">
+            <div class="lbl">Güç <span class="muted">· 3 sn</span></div>
+            <div class="huge-row"><span class="huge" id="h-power">--</span><span class="unit">W</span></div>
+            <div class="target-row">
+              <span class="badge" id="h-mode">ERG</span>
+              <span id="h-target">—</span>
+            </div>
+            <div class="muted small" id="h-wkg"></div>
+          </div>
+          <div class="card side-card">
+            <div class="metric">
+              <div class="lbl">Nabız</div>
+              <div class="big" id="h-hr">--</div>
+              <div class="muted small" id="h-hr-pct">bpm</div>
+            </div>
+            <div class="metric">
+              <div class="lbl">Kadans</div>
+              <div class="big" id="h-cad">--</div>
+              <div class="muted small">rpm</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="next-row" id="h-next"></div>
+
+        <div class="tiles">
+          <div class="tile"><span class="k">Süre</span><span class="v" id="t-time">0:00</span></div>
+          <div class="tile"><span class="k">Kalan</span><span class="v" id="t-left">—</span></div>
+          <div class="tile"><span class="k">Ort. güç</span><span class="v" id="t-avgp">--</span></div>
+          <div class="tile"><span class="k">NP</span><span class="v" id="t-np">--</span></div>
+          <div class="tile"><span class="k">Ort. nabız</span><span class="v" id="t-avghr">--</span></div>
+          <div class="tile"><span class="k">TSS</span><span class="v" id="t-tss">0</span></div>
+          <div class="tile"><span class="k">kJ</span><span class="v" id="t-kj">0</span></div>
+          <div class="tile"><span class="k">Mesafe</span><span class="v" id="t-dist">0.0 km</span></div>
+          <div class="tile"><span class="k">Hız</span><span class="v" id="t-spd">0.0</span></div>
+        </div>
+
+        <div class="card chart-card"><canvas id="h-chart" class="chart"></canvas></div>
+
+        <div class="controls">
+          <button class="btn primary" id="c-pause">Duraklat</button>
+          <div class="ctl-group">
+            <button class="btn sq" id="c-minus" title="Aşağı ok">−</button>
+            <div class="ctl-mid"><span class="k" id="c-adj-label">Hedef</span><span class="v" id="c-adj-val">+0 W</span></div>
+            <button class="btn sq" id="c-plus" title="Yukarı ok">+</button>
+          </div>
+          <div class="ctl-group" id="c-bias-group">
+            <button class="btn sq" id="c-bias-minus">−</button>
+            <div class="ctl-mid"><span class="k">Yoğunluk</span><span class="v" id="c-bias-val">100%</span></div>
+            <button class="btn sq" id="c-bias-plus">+</button>
+          </div>
+          <button class="btn toggle" id="c-erg" title="E tuşu">ERG</button>
+          <button class="btn" id="c-skip">Bloğu atla ⏭</button>
+          <span class="spacer"></span>
+          <button class="btn danger" id="c-finish">Bitir</button>
+        </div>
+
+        <div class="overlay" id="h-overlay" hidden><div class="overlay-box" id="h-overlay-text"></div></div>
+      </div>
+    </section>
+
+    <section id="view-workouts" class="view" hidden></section>
+    <section id="view-builder" class="view" hidden></section>
+    <section id="view-history" class="view" hidden></section>
+    <section id="view-summary" class="view" hidden></section>
+    <section id="view-settings" class="view" hidden></section>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

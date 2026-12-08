@@ -1,0 +1,7 @@
+# yerel ayarlar ve kişisel veriler
+.claude/
+.DS_Store
+*.fit
+icu-test.json
+queen-antrenmanlar.json
+.env
