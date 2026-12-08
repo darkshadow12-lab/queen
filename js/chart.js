@@ -15,6 +15,7 @@ export function setupCanvas(c) {
 // o: { segs (watt), targets[], power[], hr[], xs[], xMin, xMax, ftp, maxHr, cursor, axes, mini }
 export function drawChart(canvas, o) {
   const { ctx, w, h } = setupCanvas(canvas);
+  canvas._chart = o; // fareyle bilgi göstermek için
   ctx.clearRect(0, 0, w, h);
   if (w < 4 || h < 4) return;
   const padB = o.axes ? 18 : 0;
@@ -141,4 +142,54 @@ export function drawChart(canvas, o) {
     }
     ctx.textAlign = 'start';
   }
+}
+
+const fmt = (sec) => {
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+};
+const pct = (w, ftp) => (ftp ? ` · %${Math.round((w / ftp) * 100)} FTP` : '');
+
+// Grafikte fare konumundaki bilgi: [{text, strong?, color?}] satırları, yoksa null
+export function chartInfoAt(canvas, clientX) {
+  const o = canvas._chart;
+  if (!o) return null;
+  const r = canvas.getBoundingClientRect();
+  if (r.width < 4) return null;
+  const xMin = o.xMin ?? 0, xMax = Math.max(xMin + 1, o.xMax ?? 1);
+  const t = xMin + ((clientX - r.left) / r.width) * (xMax - xMin);
+  const lines = [];
+  if (o.segs) {
+    const s = o.segs.find((g) => t >= g.start && t < g.start + g.duration);
+    if (!s) return null;
+    lines.push({ text: s.label, strong: true });
+    if (s.from == null) lines.push({ text: 'Serbest · ERG kapalı' });
+    else if (s.from === s.to) lines.push({ text: `${s.from} W${pct(s.from, o.ftp)}`, big: true, color: powerColor(s.from, o.ftp) });
+    else {
+      const now = Math.round(s.from + ((s.to - s.from) * (t - s.start)) / s.duration);
+      lines.push({ text: `${s.from} → ${s.to} W`, big: true, color: powerColor(now, o.ftp) });
+      lines.push({ text: `bu noktada ~${now} W${pct(now, o.ftp)}` });
+    }
+    lines.push({ text: `${fmt(s.duration)} · ${fmt(s.start)}–${fmt(s.start + s.duration)}`, muted: true });
+    return lines;
+  }
+  if (o.targets || o.power) {
+    const i = Math.floor(t);
+    const at = (a) => (a && a[i] != null ? a[i] : null);
+    const avg3 = (a) => {
+      if (!a) return null;
+      let sum = 0, k = 0;
+      for (let j = Math.max(0, i - 2); j <= i; j++) if (a[j] != null) { sum += a[j]; k++; }
+      return k ? Math.round(sum / k) : null;
+    };
+    if (i < 0 || i >= (o.power || o.targets).length) return null;
+    lines.push({ text: fmt(i), strong: true });
+    const tg = at(o.targets), p = avg3(o.power), hr = at(o.hr);
+    lines.push({ text: tg != null ? `Hedef ${tg} W${pct(tg, o.ftp)}` : 'Hedef yok (serbest)', color: tg != null ? powerColor(tg, o.ftp) : null });
+    if (p != null) lines.push({ text: `Güç ${p} W`, big: true });
+    if (hr) lines.push({ text: `Nabız ${hr} bpm` });
+    return lines;
+  }
+  return null;
 }

@@ -228,3 +228,10 @@ tr.click:hover td { background: var(--panel-2); }
   .block { grid-template-columns: 1fr; }
   .devices { margin-left: 0; }
 }
+
+/* grafik ipucu */
+.ctip { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; background: #0b0e13ee; border: 1px solid #2a3240; border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.45; box-shadow: 0 6px 18px #0008; max-width: 260px; }
+.ctip .st { font-weight: 600; }
+.ctip .bg { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ctip .mu { color: var(--muted); }
+canvas.chart { cursor: crosshair; }

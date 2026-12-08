@@ -40,6 +40,8 @@ Chrome'da çalışır; trainer'a ve nabız kaynağına Bluetooth ile bağlanır.
 
 Hedefler **Watt** veya **% FTP** olarak girilebilir. Süreler `60` (dk), `4:30` (dk:sn) veya `1:15:00` (sa:dk:sn) biçiminde yazılabilir.
 
+Grafiklerde fareyi bir aralığın üzerine getirince o aralığın hedef watt'ı, %FTP'si ve süresi görünür. Özet grafiğinde hedef, gerçek güç ve nabız gösterilir.
+
 ## Strava
 
 Sürüş bitince özet ekranındaki ya da Geçmiş'teki **.FIT indir** düğmesine bas.
@@ -52,6 +54,7 @@ Sonra strava.com'da **+ → Aktivite yükle → Dosya** adımlarıyla yükle.
 
 Sonrasında:
 - **Hocanın planları:** Sürüş ekranında önümüzdeki 7 günün planlı bisiklet antrenmanları listelenir. **Seç** → **Başlat**. Watt hedefleri hocanın yazdığı gibi gelir.
+- **Düzenleme:** hocanın antrenmanında **Düzenle** ile watt ve süreleri değiştirebilirsin. Değişiklik senin kopyanda saklanır, yüklemede yine planla eşleşir; **Orijinale dön** ile geri alınır.
 - **Otomatik yükleme:** **Bitir**'e basınca sürüş intervals.icu'ya gönderilir ve planlı antrenmanla eşleştirilir. İnternet yoksa sonra tekrar denenir; Geçmiş'te elle **→ intervals** düğmesi de var.
 - Simülasyon modundaki sürüşler otomatik gönderilmez.
 

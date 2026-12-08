@@ -6,7 +6,7 @@ import {
   powerColor, hrColor, POWER_ZONES, HR_ZONES, toWatts,
 } from './workout.js';
 import { summarize } from './stats.js';
-import { drawChart } from './chart.js';
+import { drawChart, chartInfoAt } from './chart.js';
 import { buildFit, fitFileName } from './fit.js';
 import * as store from './storage.js';
 import * as sound from './sound.js';
@@ -62,6 +62,28 @@ const allWorkouts = () => [...state.planned, ...state.workouts, ...TEMPLATES];
 const findWorkout = (id) => allWorkouts().find((w) => w.id === id);
 if (state.selected !== 'free' && !findWorkout(state.selected)) state.selected = TEMPLATES[0].id;
 function select(id) { state.selected = id; store.saveSelected(id); }
+// Hocanın planlı antrenmanının senin düzenlediğin kopyası (varsa)
+const overrideFor = (eventId) => state.workouts.find((x) => x.fromPlan && x.icuEventId === eventId);
+const effective = (p) => overrideFor(p.icuEventId) || p;
+const upcomingPlanned = () => state.planned.filter((w) => w.date >= todayStr());
+function editPlanned(p) {
+  const o = overrideFor(p.icuEventId);
+  if (o) { openBuilder(structuredClone(o), false); return; }
+  const c = structuredClone(p);
+  c.id = 'icu-edit-' + p.icuEventId;
+  c.fromPlan = true;
+  delete c.planned;
+  openBuilder(c, true);
+}
+function resetPlanned(p) {
+  const o = overrideFor(p.icuEventId);
+  if (!o || !confirm(`“${p.name}” için yaptığın değişiklikler silinip hocanın orijinal antrenmanına dönülsün mü?`)) return false;
+  state.workouts = state.workouts.filter((x) => x !== o);
+  persistWorkouts();
+  if (state.selected === o.id) select(p.id);
+  toast('Orijinal antrenmana dönüldü');
+  return true;
+}
 function persistWorkouts() { store.saveWorkouts(state.workouts); }
 
 // ---------- cihazlar & canlı veri ----------
@@ -181,7 +203,7 @@ function renderRide() {
   refreshPlanned();
   if (w) {
     const est = estimate(w, ftp);
-    $('#s-name').textContent = w.planned ? `${w.name} · ${dayLabel(w.date)}` : w.name;
+    $('#s-name').textContent = w.planned || w.fromPlan ? `${w.name} · ${dayLabel(w.date)}` : w.name;
     $('#s-meta').textContent = `${fmtDur(est.duration)} · TSS ~${est.tss} · IF ${est.if.toFixed(2)} · FTP ${ftp} W`;
     canvas.hidden = false;
     drawChart(canvas, { segs: segsInWatts(flatten(w), w.unit, ftp), ftp, xMin: 0, xMax: est.duration, axes: true });
@@ -243,22 +265,29 @@ function renderPlanned() {
   const el = $('#s-plan');
   if (!icu.hasKey(state.settings)) { el.hidden = true; return; }
   el.hidden = false;
-  const list = state.planned.filter((w) => w.date >= todayStr());
+  const list = upcomingPlanned().map(effective);
   const ftp = state.settings.ftp;
   const items = list.map((w) => {
     const est = w.blocks.length ? estimate(w, ftp) : null;
     const meta = est ? `${fmtDur(est.duration)} · TSS ~${est.tss}` : 'Blokları okunamadı';
     const cls = ['pitem', w.date === todayStr() ? 'today' : '', state.selected === w.id ? 'sel' : ''].join(' ');
-    return `<div class="${cls}"><span class="day">${dayLabel(w.date)}</span><div class="name">${esc(w.name)}<small>${esc(meta)}</small></div>
+    return `<div class="${cls}"><span class="day">${dayLabel(w.date)}</span><div class="name">${esc(w.name)}${w.fromPlan ? ' <span class="tag">DÜZENLENDİ</span>' : ''}<small>${esc(meta)}</small></div>
+      <button class="btn link" data-plan-edit="${w.icuEventId}">Düzenle</button>
       ${w.blocks.length ? `<button class="btn ${state.selected === w.id ? '' : 'primary'}" data-plan="${esc(w.id)}">${state.selected === w.id ? 'Seçili' : 'Seç'}</button>` : ''}</div>`;
   }).join('');
   const status = state.plannedLoading ? 'Yükleniyor…' : state.plannedErr ? `<span class="icu-err">${esc(state.plannedErr)}</span>` : '';
-  el.innerHTML = `<div class="head"><div class="lbl" style="margin:0">intervals.icu takvimi · önümüzdeki 7 gün</div>
+  el.innerHTML = `<div class="head"><div class="lbl" style="margin:0"><span style="text-transform:none">intervals.icu</span> takvimi · önümüzdeki 7 gün</div>
       <div class="row"><span class="muted">${status}</span><button class="btn link" data-plan-refresh>↻ Yenile</button></div></div>
     ${items ? `<div class="plist">${items}</div>` : `<p class="muted">${state.plannedLoading ? '' : 'Önümüzdeki 7 gün için planlı bisiklet antrenmanı yok.'}</p>`}`;
 }
 $('#s-plan').addEventListener('click', (e) => {
   if (e.target.closest('[data-plan-refresh]')) { refreshPlanned(true); return; }
+  const ed = e.target.closest('[data-plan-edit]');
+  if (ed) {
+    const p = state.planned.find((x) => String(x.icuEventId) === ed.dataset.planEdit);
+    if (p) editPlanned(p);
+    return;
+  }
   const b = e.target.closest('[data-plan]');
   if (!b) return;
   select(b.dataset.plan);
@@ -510,23 +539,34 @@ function renderWorkouts() {
   const ftp = state.settings.ftp, el = $('#view-workouts');
   const card = (w) => {
     const est = estimate(w, ftp), sel = state.selected === w.id;
+    const plan = w.planned || w.fromPlan;
+    const tags = [plan ? `<span class="tag">${dayLabel(w.date).toLocaleUpperCase('tr-TR')}</span>` : '', w.fromPlan ? '<span class="tag">DÜZENLENDİ</span>' : '', sel ? '<span class="tag">SEÇİLİ</span>' : ''].join(' ');
+    const actions = plan
+      ? `<button class="btn" data-act="plan-edit">Düzenle</button>${w.fromPlan ? '<button class="btn" data-act="plan-reset">Orijinale dön</button>' : ''}`
+      : `<button class="btn" data-act="edit">${w.template ? 'Kopyala ve düzenle' : 'Düzenle'}</button>
+        ${w.template ? '' : '<button class="btn" data-act="dup">Kopyala</button><button class="btn danger" data-act="del">Sil</button>'}`;
     return `<div class="card wcard ${sel ? 'selected' : ''}" data-id="${w.id}">
-      <div class="row" style="justify-content:space-between"><div class="wtitle">${esc(w.name)}</div>${sel ? '<span class="tag">SEÇİLİ</span>' : ''}</div>
+      <div class="row" style="justify-content:space-between"><div class="wtitle">${esc(w.name)}</div><div class="row" style="gap:6px">${tags}</div></div>
       <div class="muted small">${fmtDur(est.duration)} · TSS ~${est.tss} · IF ${est.if.toFixed(2)}</div>
       <canvas class="mini chart"></canvas>
       ${w.description ? `<div class="muted small">${esc(w.description)}</div>` : ''}
       <div class="wactions">
         <button class="btn primary" data-act="ride">Seç</button>
-        <button class="btn" data-act="edit">${w.template ? 'Kopyala ve düzenle' : 'Düzenle'}</button>
-        ${w.template ? '' : '<button class="btn" data-act="dup">Kopyala</button><button class="btn danger" data-act="del">Sil</button>'}
+        ${actions}
       </div></div>`;
   };
+  const planCards = icu.hasKey(state.settings) ? upcomingPlanned().filter((p) => p.blocks.length).map(effective) : [];
+  // düzenlenmiş plan kopyaları, planı hâlâ listedeyse orada görünür
+  const shownPlans = new Set(planCards.map((w) => w.icuEventId));
+  const mine = state.workouts.filter((w) => !(w.fromPlan && shownPlans.has(w.icuEventId)));
   el.innerHTML = `
     <div class="view-head"><h1>Antrenmanlar</h1>
       <div class="row"><button class="btn" data-act="import">İçe aktar</button><button class="btn" data-act="export">Dışa aktar</button>
       <button class="btn primary" data-act="new">+ Yeni antrenman</button></div></div>
+    ${planCards.length ? `<h3>Hocanın antrenmanları <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:400">· intervals.icu, önümüzdeki 7 gün</span></h3>
+      <div class="wgrid">${planCards.map(card).join('')}</div>` : ''}
     <h3>Antrenmanlarım</h3>
-    ${state.workouts.length ? `<div class="wgrid">${state.workouts.map(card).join('')}</div>`
+    ${mine.length ? `<div class="wgrid">${mine.map(card).join('')}</div>`
       : '<p class="muted">Henüz kendi antrenmanın yok. “+ Yeni antrenman” ile oluştur ya da aşağıdaki bir şablonu kopyalayıp düzenle.</p>'}
     <h3>Hazır şablonlar <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:400">· FTP yüzdesiyle tanımlı (FTP ${ftp} W)</span></h3>
     <div class="wgrid">${TEMPLATES.map(card).join('')}</div>`;
@@ -540,7 +580,7 @@ function copyOf(w, suffix = ' (kopya)') {
   const c = structuredClone(w);
   c.id = uid();
   c.name = w.name + suffix;
-  delete c.template;
+  delete c.template; delete c.fromPlan; delete c.planned; delete c.icuEventId; delete c.date;
   return c;
 }
 
@@ -562,6 +602,16 @@ $('#view-workouts').addEventListener('click', (e) => {
     case 'edit':
       w.template ? openBuilder(copyOf(w, ''), true) : openBuilder(structuredClone(w), false);
       break;
+    case 'plan-edit': {
+      const p = state.planned.find((x) => x.icuEventId === w.icuEventId);
+      p ? editPlanned(p) : openBuilder(structuredClone(w), false);
+      break;
+    }
+    case 'plan-reset': {
+      const p = state.planned.find((x) => x.icuEventId === w.icuEventId);
+      if (p && resetPlanned(p)) renderWorkouts();
+      break;
+    }
     case 'dup':
       state.workouts.unshift(copyOf(w));
       persistWorkouts();
@@ -622,7 +672,7 @@ function renderBuilder() {
   const w = state.editing;
   if (!w) { show('workouts'); return; }
   $('#view-builder').innerHTML = `<div class="builder">
-    <div class="view-head"><h1>${state.editingIsNew ? 'Yeni antrenman' : 'Antrenmanı düzenle'}</h1>
+    <div class="view-head"><h1>${state.editing.fromPlan ? 'Hocanın antrenmanını düzenle' : state.editingIsNew ? 'Yeni antrenman' : 'Antrenmanı düzenle'}</h1>
       <div class="row"><button class="btn link" data-act="cancel">İptal</button><button class="btn" data-act="save">Kaydet</button>
       <button class="btn primary" data-act="save-ride">Kaydet ve seç</button></div></div>
     <div class="card b-head">
@@ -693,6 +743,8 @@ function saveEditing() {
   const i = state.workouts.findIndex((x) => x.id === w.id);
   if (i >= 0) state.workouts[i] = copy; else state.workouts.unshift(copy);
   persistWorkouts();
+  // planlı antrenman seçiliyse artık düzenlenmiş hâli kullanılsın
+  if (copy.fromPlan && state.selected === 'icu-' + copy.icuEventId && !state.ride) select(copy.id);
   state.editingIsNew = false;
   toast('Kaydedildi');
   return true;
@@ -953,6 +1005,29 @@ $('#view-settings').addEventListener('change', async (e) => {
     toast('Kaydedildi', 1500);
   }
 });
+
+// ---------- grafik ipucu: fareyle üzerine gelince o aralığın watt'ı ----------
+const tip = document.createElement('div');
+tip.className = 'ctip';
+tip.hidden = true;
+document.body.append(tip);
+function showTip(e) {
+  const c = e.target.closest?.('canvas.chart');
+  if (!c) { tip.hidden = true; return; }
+  const lines = chartInfoAt(c, e.clientX);
+  if (!lines) { tip.hidden = true; return; }
+  tip.innerHTML = lines.map((l) => `<div class="${l.strong ? 'st' : ''}${l.big ? ' bg' : ''}${l.muted ? ' mu' : ''}"${l.color ? ` style="color:${l.color}"` : ''}>${esc(l.text)}</div>`).join('');
+  tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  let x = e.clientX + 14, y = e.clientY - r.height - 12;
+  if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14;
+  if (y < 8) y = e.clientY + 16;
+  tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+}
+document.addEventListener('pointermove', showTip, { passive: true });
+document.addEventListener('pointerdown', showTip, { passive: true });
+document.addEventListener('pointerleave', () => (tip.hidden = true));
+window.addEventListener('scroll', () => (tip.hidden = true), { passive: true });
 
 // ---------- başlangıç ----------
 let resizeT;
