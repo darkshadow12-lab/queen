@@ -259,3 +259,7 @@ tr.click:hover td { background: var(--panel-2); }
 .ctip .bg { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .ctip .mu { color: var(--muted); }
 canvas.chart { cursor: crosshair; }
+
+/* Hocanın nabız hedefi (yalnızca bilgi) */
+.hrz { padding: 8px 14px; border-radius: 10px; font-weight: 600; background: var(--panel); border: 1px solid var(--border); border-left: 4px solid #ef4444; }
+.hrz[hidden] { display: none; }

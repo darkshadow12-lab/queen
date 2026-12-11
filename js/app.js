@@ -385,6 +385,7 @@ function renderHud() {
   const surging = r.inFreeRange && r.surge != null, base = rng ? r.targetAt(r.x, true) : null;
   if (r.inFreeRange) setText('#h-mode', surging ? 'ERG · EFOR' : 'ERG');
   setText('#h-target', erg ? `Hedef ${tgt} W${rng ? (surging ? ` · taban ${base} · üst ${rng.hi}` : ` · aralık ${rng.lo}–${rng.hi}`) : ''}` : tgt != null ? `Hedef ${tgt} W · eğim %${r.grade}` : `Eğim %${r.grade}`);
+  renderHrTarget(r);
 
   const hr = L.hr;
   setText('#h-hr', n0(hr));
@@ -492,6 +493,13 @@ function renderProgress(r) {
   setText('#h-ptotal', r.completed ? '%100' : `%${pct} · ${fmtDur(r.total - r.x)} kaldı`);
 }
 
+// Hocanın nabız hedefi: yalnızca bilgi; uyarı yok, watt'a dokunmaz
+function renderHrTarget(r) {
+  const el = $('#h-hrz'), hr = r.currentSeg?.hr;
+  el.hidden = !hr;
+  if (hr) setText('#h-hrz', `♥ Hedef nabız ${hr.lo}–${hr.hi} bpm`);
+}
+
 function renderNext(r) {
   const el = $('#h-next');
   const i = r.segIndexAt(r.x);
@@ -509,7 +517,8 @@ function renderNext(r) {
     const w2 = s.to == null ? null : Math.round((toWatts(s.to, r.unit, r.ftp) * r.bias) / 100);
     const lo = s.lo == null ? null : Math.round((toWatts(s.lo, r.unit, r.ftp) * r.bias) / 100);
     const hi = s.hi == null ? null : Math.round((toWatts(s.hi, r.unit, r.ftp) * r.bias) / 100);
-    const pw = w1 == null ? 'Serbest' : lo != null ? `${lo}–${hi} W` : w1 === w2 ? `${w1} W` : `${w1} → ${w2} W`;
+    let pw = w1 == null ? 'Serbest' : lo != null ? `${lo}–${hi} W` : w1 === w2 ? `${w1} W` : `${w1} → ${w2} W`;
+    if (s.hr) pw += ` · ♥ ${s.hr.lo}–${s.hr.hi}`; // yalnızca bilgi
     const color = w1 == null ? '#4b5363' : powerColor((w1 + w2) / 2, r.ftp);
     return `<div class="next ${j === 0 ? 'first' : ''}"><span class="chip" style="background:${color}"></span>
       <span class="muted">${j === 0 ? 'Sıradaki' : 'Sonra'}</span><b>${pw}</b><span>${fmtDur(s.duration)}</span><span class="muted">${esc(s.label)}</span></div>`;

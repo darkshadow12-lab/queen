@@ -55,25 +55,26 @@ export const totalDuration = (w) => w.blocks.reduce((a, b) => a + blockDuration(
 export function flatten(w) {
   const segs = [];
   let t = 0;
-  const push = (seg) => { if (seg.duration > 0) { segs.push({ start: t, ...seg }); t += seg.duration; } };
+  // hr: hocanın nabız hedefi {lo, hi} (bpm); yalnızca gösterilir, ERG hedefini etkilemez
+  const push = (seg, hr) => { if (seg.duration > 0) { segs.push({ start: t, ...seg, ...(hr ? { hr } : {}) }); t += seg.duration; } };
   w.blocks.forEach((b, bi) => {
     if (b.type === 'intervals') {
       for (let r = 0; r < b.repeat; r++) {
-        push({ duration: b.onDuration, from: b.onPower, to: b.onPower, kind: 'on', block: bi, label: `Interval ${r + 1}/${b.repeat} · Efor` });
-        push({ duration: b.offDuration, from: b.offPower, to: b.offPower, kind: 'off', block: bi, label: `Interval ${r + 1}/${b.repeat} · Dinlenme` });
+        push({ duration: b.onDuration, from: b.onPower, to: b.onPower, kind: 'on', block: bi, label: `Interval ${r + 1}/${b.repeat} · Efor` }, b.onHr);
+        push({ duration: b.offDuration, from: b.offPower, to: b.offPower, kind: 'off', block: bi, label: `Interval ${r + 1}/${b.repeat} · Dinlenme` }, b.offHr);
       }
     } else if (b.type === 'ramp') {
-      push({ duration: b.duration, from: b.from, to: b.to, kind: 'ramp', block: bi, label: b.to >= b.from ? 'Isınma' : 'Soğuma' });
+      push({ duration: b.duration, from: b.from, to: b.to, kind: 'ramp', block: bi, label: b.to >= b.from ? 'Isınma' : 'Soğuma' }, b.hr);
     } else if (b.type === 'range') {
       // Aralık: hedef `start`tan başlar, sürüşte ↑/↓ ile min–max içinde ayarlanır
       const u = w.unit === '%' ? '% FTP' : ' W';
       // varsayılan: taban hedef sabit, efor verince yükselir, bırakınca tabana döner; fixed: true → tamamen sabit
       const start = Number.isFinite(b.start) ? b.start : b.min;
-      push({ duration: b.duration, from: start, to: start, lo: b.min, hi: b.max, freeRange: !b.fixed, kind: 'range', block: bi, label: `Aralık ${b.min}–${b.max}${u}` });
+      push({ duration: b.duration, from: start, to: start, lo: b.min, hi: b.max, freeRange: !b.fixed, kind: 'range', block: bi, label: `Aralık ${b.min}–${b.max}${u}` }, b.hr);
     } else if (b.type === 'free') {
-      push({ duration: b.duration, from: null, to: null, kind: 'free', block: bi, label: 'Serbest' });
+      push({ duration: b.duration, from: null, to: null, kind: 'free', block: bi, label: 'Serbest' }, b.hr);
     } else {
-      push({ duration: b.duration, from: b.power, to: b.power, kind: 'steady', block: bi, label: 'Sabit' });
+      push({ duration: b.duration, from: b.power, to: b.power, kind: 'steady', block: bi, label: 'Sabit' }, b.hr);
     }
   });
   return segs;

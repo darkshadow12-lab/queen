@@ -30,6 +30,18 @@ export async function testConnection(s) {
   return { name: a.name || [a.firstname, a.lastname].filter(Boolean).join(' ') || 'Sporcu', ftp: ride?.indoor_ftp || ride?.ftp || null };
 }
 
+// Sporcunun bisiklet nabız ayarları (nabız bölgesiyle yazılmış adımları bpm'e çevirmek için)
+async function rideHrSettings(s) {
+  const a = await api(s, '');
+  const ride = (a.sportSettings || []).find((x) => (x.types || []).some((t) => /Ride/.test(t)));
+  if (!ride) return {};
+  const out = {};
+  if (ride.lthr) out.lthr = ride.lthr;
+  if (ride.max_hr) out.maxHr = ride.max_hr;
+  if (Array.isArray(ride.hr_zones) && ride.hr_zones.length) out.zones = ride.hr_zones;
+  return out;
+}
+
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 // Bugünden itibaren `days` günlük planlı bisiklet antrenmanları, uygulama antrenmanına çevrilmiş olarak
@@ -37,10 +49,10 @@ export async function fetchPlanned(s, days = 7) {
   const from = new Date(), to = new Date();
   to.setDate(to.getDate() + days - 1);
   const q = new URLSearchParams({ oldest: ymd(from), newest: ymd(to), category: 'WORKOUT', resolve: 'true' });
-  const events = await api(s, `/events?${q}`);
+  const [events, hrc] = await Promise.all([api(s, `/events?${q}`), rideHrSettings(s).catch(() => ({}))]);
   return (events || [])
     .filter((e) => e.category === 'WORKOUT' && (!e.type || /Ride/.test(e.type)))
-    .map((e) => eventToWorkout(e, s.ftp))
+    .map((e) => eventToWorkout(e, s.ftp, hrc))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
@@ -70,11 +82,55 @@ function stepWatts(st, ftp) {
   return { from: a, to: b ?? a };
 }
 
+// Bir adımın nabız hedefini bpm olarak çöz: {lo, hi}, yoksa null.
+// Hoca nabız bölgesiyle yazdıysa yalnızca ekranda gösterilir; watt'a dokunulmaz.
+// hrc: sporcunun bisiklet ayarları { lthr, maxHr, zones: [Z1 üst, Z2 üst, …] }
+export function stepHr(st, hrc = {}) {
+  const pair = (a, b) => {
+    if (!Number.isFinite(a)) return null;
+    if (!Number.isFinite(b)) b = a;
+    let lo = Math.round(Math.min(a, b)), hi = Math.round(Math.max(a, b));
+    if (lo === hi) { lo -= 5; hi += 5; } // tek değer → ±5 bpm pay
+    return lo > 30 && hi < 240 ? { lo, hi } : null;
+  };
+  const r = st._hr; // resolve=true ile intervals.icu bpm'e çevirmiş olabilir
+  if (r && (r.value != null || r.start != null)) {
+    const v = pair(Number(r.start ?? r.value), Number(r.end ?? r.value));
+    if (v) return v;
+  }
+  const h = st.hr;
+  if (!h) return null;
+  const u = String(h.units || 'bpm').toLowerCase();
+  const zones = Array.isArray(hrc.zones) ? hrc.zones.map(Number) : null;
+  if (u === 'hr_zone') {
+    if (!zones || !zones.length) return null;
+    const za = Math.round(Number(h.start ?? h.value)), zb = Math.round(Number(h.end ?? h.value ?? h.start));
+    if (!(za >= 1)) return null;
+    const lo = za > 1 ? zones[za - 2] + 1 : Math.round((zones[0] || 0) * 0.8);
+    const hi = zones[Math.min(Math.max(za, zb), zones.length) - 1];
+    return Number.isFinite(lo) && Number.isFinite(hi) && hi > lo ? { lo, hi } : null;
+  }
+  const conv = (v) => {
+    if (v == null || !Number.isFinite(Number(v))) return NaN;
+    v = Number(v);
+    if (u === 'bpm') return v;
+    if (u === '%lthr') return hrc.lthr ? (v * hrc.lthr) / 100 : NaN;
+    if (u === '%hr') return hrc.maxHr ? (v * hrc.maxHr) / 100 : NaN;
+    return NaN;
+  };
+  return pair(conv(h.start ?? h.value), conv(h.end ?? h.value ?? h.start));
+}
+
 // intervals.icu workout_doc adımlarını uygulama bloklarına çevir (birim: Watt)
-export function docToBlocks(doc, ftp) {
+export function docToBlocks(doc, ftp, hrc) {
   const blocks = [];
   const R = (v) => Math.round(v);
   const single = (st) => {
+    const b = single0(st);
+    const hr = b && stepHr(st, hrc);
+    return hr ? { ...b, hr } : b;
+  };
+  const single0 = (st) => {
     const dur = Math.round(Number(st.duration) || 0);
     if (dur <= 0) return null;
     const w = st.freeride ? null : stepWatts(st, ftp);
@@ -96,7 +152,10 @@ export function docToBlocks(doc, ftp) {
         const inner = st.steps.map((x) => (x.steps ? null : single(x)));
         // 2 sabit adımlı tekrar → Interval bloğu; diğerleri tekrar sayısı kadar açılır
         if (inner.length === 2 && inner.every((b) => b && b.type === 'steady')) {
-          blocks.push({ type: 'intervals', repeat: reps, onDuration: inner[0].duration, onPower: inner[0].power, offDuration: inner[1].duration, offPower: inner[1].power });
+          const ib = { type: 'intervals', repeat: reps, onDuration: inner[0].duration, onPower: inner[0].power, offDuration: inner[1].duration, offPower: inner[1].power };
+          if (inner[0].hr) ib.onHr = inner[0].hr;
+          if (inner[1].hr) ib.offHr = inner[1].hr;
+          blocks.push(ib);
         } else {
           for (let i = 0; i < reps; i++) walk(st.steps);
         }
@@ -110,9 +169,10 @@ export function docToBlocks(doc, ftp) {
   return blocks;
 }
 
-export function eventToWorkout(e, fallbackFtp) {
+export function eventToWorkout(e, fallbackFtp, hrc) {
   const ftp = e.icu_ftp || e.workout_doc?.ftp || fallbackFtp;
-  const blocks = docToBlocks(e.workout_doc, ftp);
+  const doc = e.workout_doc;
+  const blocks = docToBlocks(doc, ftp, { lthr: doc?.lthr, maxHr: doc?.max_hr, zones: doc?.hr_zones, ...hrc });
   const date = String(e.start_date_local || '').slice(0, 10);
   return {
     id: 'icu-' + e.id,
