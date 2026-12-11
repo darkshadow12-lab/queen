@@ -67,7 +67,9 @@ export function flatten(w) {
     } else if (b.type === 'range') {
       // Aralık: hedef `start`tan başlar, sürüşte ↑/↓ ile min–max içinde ayarlanır
       const u = w.unit === '%' ? '% FTP' : ' W';
-      push({ duration: b.duration, from: b.start, to: b.start, lo: b.min, hi: b.max, kind: 'range', block: bi, label: `Aralık ${b.min}–${b.max}${u}` });
+      // erg: true → hedef sabit, ↑/↓ ile ayarlanır; değilse hedef senin watt'ını takip eder (hep aralıkta)
+      const start = Number.isFinite(b.start) ? b.start : b.min;
+      push({ duration: b.duration, from: start, to: start, lo: b.min, hi: b.max, freeRange: !b.erg, kind: 'range', block: bi, label: `Aralık ${b.min}–${b.max}${u}` });
     } else if (b.type === 'free') {
       push({ duration: b.duration, from: null, to: null, kind: 'free', block: bi, label: 'Serbest' });
     } else {
@@ -111,7 +113,7 @@ export function newBlock(type, unit, ftp) {
     case 'intervals': return { type, repeat: 5, onDuration: 180, onPower: p(110), offDuration: 180, offPower: p(55) };
     case 'ramp': return { type, duration: 600, from: p(45), to: p(70) };
     case 'free': return { type, duration: 600 };
-    case 'range': return { type, duration: 1200, min: p(55), max: p(75), start: p(55) };
+    case 'range': return { type, duration: 1200, min: p(55), max: p(75), start: p(55), erg: false };
     default: return { type: 'steady', duration: 1200, power: p(70) };
   }
 }

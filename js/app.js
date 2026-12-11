@@ -380,7 +380,9 @@ function renderHud() {
   setText('#h-mode', erg ? 'ERG' : 'EĞİM');
   $('#h-mode').classList.toggle('off', !erg);
   const rng = r.currentRange;
-  setText('#h-target', erg ? `Hedef ${tgt} W${rng ? ` · aralık ${rng.lo}–${rng.hi}` : ''}` : tgt != null ? `Hedef ${tgt} W · eğim %${r.grade}` : `Eğim %${r.grade}`);
+  const follow = r.inFreeRange;
+  if (follow) setText('#h-mode', 'ERG · TAKİP');
+  setText('#h-target', erg ? `Hedef ${tgt} W${rng ? ` · aralık ${rng.lo}–${rng.hi}${follow ? ' · watt\'ını takip ediyor' : ''}` : ''}` : tgt != null ? `Hedef ${tgt} W · eğim %${r.grade}` : `Eğim %${r.grade}`);
 
   const hr = L.hr;
   setText('#h-hr', n0(hr));
@@ -713,8 +715,11 @@ function renderBlocks() {
       case 'steady': f = df(i, 'duration', b.duration, 'Süre') + pf(i, 'power', b.power, 'Güç'); break;
       case 'ramp': f = df(i, 'duration', b.duration, 'Süre') + pf(i, 'from', b.from, 'Başlangıç') + pf(i, 'to', b.to, 'Bitiş'); break;
       case 'free': f = df(i, 'duration', b.duration, 'Süre') + '<span class="x">ERG kapalı, eğim %0</span>'; break;
-      case 'range': f = df(i, 'duration', b.duration, 'Süre') + pf(i, 'min', b.min, 'En düşük') + pf(i, 'max', b.max, 'En yüksek') + pf(i, 'start', b.start, 'Başlangıç')
-        + (b.min > b.max || b.start < b.min || b.start > b.max ? '<span class="x icu-err">Başlangıç en düşük ile en yüksek arasında olmalı</span>' : ''); break;
+      case 'range': f = df(i, 'duration', b.duration, 'Süre') + pf(i, 'min', b.min, 'En düşük') + pf(i, 'max', b.max, 'En yüksek') + pf(i, 'start', b.start ?? b.min, 'Başlangıç')
+        + `<label class="field"><span>Hissiyat</span><select data-i="${i}" data-mode="1">
+            <option value="follow" ${b.erg ? '' : 'selected'}>Watt'ımı takip etsin</option>
+            <option value="fixed" ${b.erg ? 'selected' : ''}>Sabit, ↑/↓ ile ayarla</option></select></label>`
+        + (b.min > b.max ? '<span class="x icu-err">En düşük, en yüksekten büyük olamaz</span>' : ''); break;
       case 'intervals':
         f = `<label class="field narrow"><span>Tekrar</span><input type="number" min="1" max="50" step="1" data-i="${i}" data-f="repeat" value="${b.repeat}"></label><span class="x">×</span>`
           + df(i, 'onDuration', b.onDuration, 'Efor süresi') + pf(i, 'onPower', b.onPower, 'Efor gücü')
@@ -745,7 +750,9 @@ function saveEditing() {
   if (!w.name) { toast('Antrenmana bir ad ver.'); return false; }
   if (!w.blocks.length || totalDuration(w) <= 0) { toast('En az bir blok ekle.'); return false; }
   if ($('#view-builder input.bad')) { toast('Kırmızı alanları düzelt.'); return false; }
-  if (w.blocks.some((b) => b.type === 'range' && !(b.min <= b.start && b.start <= b.max))) { toast('Aralık bloğunda başlangıç, en düşük ile en yüksek arasında olmalı.'); return false; }
+  if (w.blocks.some((b) => b.type === 'range' && b.min > b.max)) { toast('Aralık bloğunda en düşük, en yüksekten büyük olamaz.'); return false; }
+  // başlangıç aralığın dışındaysa sınıra çek
+  for (const b of w.blocks) if (b.type === 'range') b.start = Math.min(b.max, Math.max(b.min, Number.isFinite(b.start) ? b.start : b.min));
   const copy = structuredClone(w);
   const i = state.workouts.findIndex((x) => x.id === w.id);
   if (i >= 0) state.workouts[i] = copy; else state.workouts.unshift(copy);
@@ -762,9 +769,11 @@ vb.addEventListener('input', (e) => {
   const t = e.target, w = state.editing;
   if (t.id === 'b-name') { w.name = t.value; return; }
   if (t.id === 'b-desc') { w.description = t.value; return; }
+  if (t.dataset.mode) { w.blocks[+t.dataset.i].erg = t.value === 'fixed'; return; }
   if (!t.dataset.f) return;
   const b = w.blocks[+t.dataset.i], f = t.dataset.f;
   let bad;
+  if (f === 'start' && t.value.trim() === '') { b.start = b.min; t.classList.remove('bad'); updatePreview(); return; } // boş → en düşük
   if (t.dataset.dur) {
     const sec = parseDur(t.value);
     bad = !Number.isFinite(sec) || (f === 'offDuration' ? sec < 0 : sec <= 0);

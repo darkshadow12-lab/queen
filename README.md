@@ -36,7 +36,10 @@ Chrome'da çalışır; trainer'a ve nabız kaynağına Bluetooth ile bağlanır.
 - **Sabit**: süre + watt (örn. 60 dk @ 180 W)
 - **Interval**: tekrar × (efor süresi @ watt + dinlenme süresi @ watt)
 - **Rampa**: başlangıç wattından bitiş wattına kademeli geçiş (ısınma/soğuma)
-- **Aralık**: en düşük–en yüksek watt (örn. 100–150 W) ve başlangıç. ERG başlangıç wattını tutar; sürüşte ↑/↓ ile hedefi 5 W'lık adımlarla değiştirirsin ama hedef aralığın dışına çıkmaz. Hocanın intervals.icu'da aralık olarak yazdığı adımlar da bu bloğa dönüşür.
+- **Aralık**: en düşük–en yüksek watt (örn. 96–121 W). İki hissiyat var:
+  - **Watt'ımı takip etsin** (varsayılan): ERG açık kalır ama hedef senin gücünü izler. Ayağa kalkıp ya da biraz daha basıp gücü yükseltince hedef yükselir, gevşeyince düşer; hiçbir zaman aralığın dışına çıkmaz. ↑/↓ ile elle de kaydırabilirsin.
+  - **Sabit, ↑/↓ ile ayarla**: ERG başlangıç watt'ını tutar, hedefi sadece ↑/↓ değiştirir.
+  Hocanın intervals.icu'da aralık olarak yazdığı adımlar da bu bloğa dönüşür.
 - **Serbest**: ERG kapalı
 
 Hedefler **Watt** veya **% FTP** olarak girilebilir. Süreler `60` (dk), `4:30` (dk:sn) veya `1:15:00` (sa:dk:sn) biçiminde yazılabilir.
