@@ -39,6 +39,17 @@ export function drawChart(canvas, o) {
       ctx.fillRect(X(s.start), Y(ftp * 0.45), X(s.start + s.duration) - X(s.start), ph - Y(ftp * 0.45));
       continue;
     }
+    if (s.lo != null) {
+      // aralık: alt sınıra kadar dolu, alt–üst arası açık bant
+      const xa = X(s.start), xb = X(s.start + s.duration);
+      ctx.fillStyle = powerColor(s.lo, ftp);
+      ctx.fillRect(xa, Y(s.lo), xb - xa, ph - Y(s.lo));
+      ctx.globalAlpha = 0.4;
+      ctx.fillStyle = powerColor(s.hi, ftp);
+      ctx.fillRect(xa, Y(s.hi), xb - xa, Y(s.lo) - Y(s.hi));
+      ctx.globalAlpha = 1;
+      continue;
+    }
     const steps = s.from === s.to ? 1 : Math.max(1, Math.ceil(s.duration / 15));
     for (let k = 0; k < steps; k++) {
       const t0 = s.start + (s.duration * k) / steps, t1 = s.start + (s.duration * (k + 1)) / steps;
@@ -163,8 +174,12 @@ export function chartInfoAt(canvas, clientX) {
   if (o.segs) {
     const s = o.segs.find((g) => t >= g.start && t < g.start + g.duration);
     if (!s) return null;
-    lines.push({ text: s.label, strong: true });
+    lines.push({ text: s.lo != null ? 'Aralık' : s.label, strong: true });
     if (s.from == null) lines.push({ text: 'Serbest · ERG kapalı' });
+    else if (s.lo != null) {
+      lines.push({ text: `${s.lo}–${s.hi} W`, big: true, color: powerColor(s.hi, o.ftp) });
+      lines.push({ text: `başlangıç ${s.from} W · ↑/↓ ile aralıkta ayarla` });
+    }
     else if (s.from === s.to) lines.push({ text: `${s.from} W${pct(s.from, o.ftp)}`, big: true, color: powerColor(s.from, o.ftp) });
     else {
       const now = Math.round(s.from + ((s.to - s.from) * (t - s.start)) / s.duration);

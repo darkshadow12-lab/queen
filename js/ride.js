@@ -60,8 +60,17 @@ export class Ride extends Emitter {
     const s = this.segs[i];
     if (s.from == null) return null; // serbest blok
     const v = s.from + ((s.to - s.from) * (x - s.start)) / s.duration;
-    return Math.max(0, Math.round((toWatts(v, this.unit, this.ftp) * this.bias) / 100) + this.offset);
+    const t = Math.max(0, Math.round((toWatts(v, this.unit, this.ftp) * this.bias) / 100) + this.offset);
+    const r = this.rangeOf(s);
+    return r ? Math.min(r.hi, Math.max(r.lo, t)) : t;
   }
+  // Aralık bloğunun sınırları (watt, yoğunluk dahil); aralık değilse null
+  rangeOf(s) {
+    if (!s || s.lo == null) return null;
+    const c = (v) => Math.round((toWatts(v, this.unit, this.ftp) * this.bias) / 100);
+    return { lo: c(s.lo), hi: c(s.hi) };
+  }
+  get currentRange() { return this.rangeOf(this.currentSeg); }
   currentTarget() { return this.targetAt(this.x); }
   get ergActive() { return this.ergOn && this.currentTarget() != null; }
   get currentSeg() { const i = this.segIndexAt(this.x); return i < 0 ? null : this.segs[i]; }
@@ -166,7 +175,14 @@ export class Ride extends Emitter {
   // ---- kullanıcı kontrolleri ----
   adjust(dir) {
     if (this.ergActive) {
-      if (this.segIndexAt(this.x) >= 0) this.offset += 5 * dir;
+      const r = this.currentRange;
+      if (r) {
+        // aralıkta: hedef sınırların dışına çıkmaz, ofset de sınırda birikmez
+        const before = this.currentTarget();
+        const want = Math.min(r.hi, Math.max(r.lo, before + 5 * dir));
+        this.offset += want - before;
+        if (want === before) this.emit('limit', dir > 0 ? r.hi : r.lo);
+      } else if (this.segIndexAt(this.x) >= 0) this.offset += 5 * dir;
       else this.freeTarget = Math.max(0, (this.freeTarget ?? 150) + 5 * dir);
     } else {
       this.grade = Math.max(-10, Math.min(20, Math.round((this.grade + 0.5 * dir) * 10) / 10));

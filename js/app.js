@@ -182,6 +182,7 @@ const render = {
 };
 function show(view) {
   state.view = view;
+  $('.ctip')?.setAttribute('hidden', ''); // ekran değişince grafik ipucunu kapat
   $$('.view').forEach((v) => (v.hidden = v.id !== 'view-' + view));
   const tab = { builder: 'workouts', summary: 'history' }[view] || view;
   $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === tab));
@@ -358,6 +359,7 @@ function startRide() {
     }
   });
   ride.on('state', () => { if (state.view === 'ride') renderHud(); });
+  ride.on('limit', (w) => toast(`Aralığın sınırı: ${w} W`, 1500));
   ride.on('complete', () => toast('Antrenman tamamlandı! 🎉 Serbest sürüşe geçildi. Bitirmek için “Bitir”e bas.', 7000));
   ride.start();
   wakeLock(true);
@@ -377,7 +379,8 @@ function renderHud() {
   const tgt = r.currentTarget(), erg = r.ergActive;
   setText('#h-mode', erg ? 'ERG' : 'EĞİM');
   $('#h-mode').classList.toggle('off', !erg);
-  setText('#h-target', erg ? `Hedef ${tgt} W` : tgt != null ? `Hedef ${tgt} W · eğim %${r.grade}` : `Eğim %${r.grade}`);
+  const rng = r.currentRange;
+  setText('#h-target', erg ? `Hedef ${tgt} W${rng ? ` · aralık ${rng.lo}–${rng.hi}` : ''}` : tgt != null ? `Hedef ${tgt} W · eğim %${r.grade}` : `Eğim %${r.grade}`);
 
   const hr = L.hr;
   setText('#h-hr', n0(hr));
@@ -423,7 +426,8 @@ function renderHud() {
   $('#c-erg').classList.toggle('on', r.ergOn);
   setText('#c-erg', r.ergOn ? 'ERG açık' : 'ERG kapalı');
   if (erg) {
-    if (seg) { setText('#c-adj-label', 'Bu blok'); setText('#c-adj-val', `${r.offset >= 0 ? '+' : ''}${r.offset} W`); }
+    if (rng) { setText('#c-adj-label', `Aralık ${rng.lo}–${rng.hi}`); setText('#c-adj-val', `${tgt} W`); }
+    else if (seg) { setText('#c-adj-label', 'Bu blok'); setText('#c-adj-val', `${r.offset >= 0 ? '+' : ''}${r.offset} W`); }
     else { setText('#c-adj-label', 'Hedef'); setText('#c-adj-val', `${tgt} W`); }
   } else {
     setText('#c-adj-label', 'Eğim'); setText('#c-adj-val', `%${r.grade}`);
@@ -659,8 +663,8 @@ function importWorkouts() {
 }
 
 // ---------- antrenman oluşturucu ----------
-const TYPE_NAMES = { steady: 'Sabit', intervals: 'Interval', ramp: 'Rampa', free: 'Serbest' };
-const POWER_FIELDS = { steady: ['power'], ramp: ['from', 'to'], intervals: ['onPower', 'offPower'], free: [] };
+const TYPE_NAMES = { steady: 'Sabit', intervals: 'Interval', ramp: 'Rampa', range: 'Aralık', free: 'Serbest' };
+const POWER_FIELDS = { steady: ['power'], ramp: ['from', 'to'], intervals: ['onPower', 'offPower'], range: ['min', 'max', 'start'], free: [] };
 
 function openBuilder(w, isNew) {
   state.editing = w;
@@ -685,7 +689,7 @@ function renderBuilder() {
     <div class="blocks" id="b-blocks"></div>
     <div class="add-row"><span class="muted" style="align-self:center">Blok ekle:</span>
       <button class="btn" data-add="steady">+ Sabit</button><button class="btn" data-add="intervals">+ Interval</button>
-      <button class="btn" data-add="ramp">+ Rampa</button><button class="btn" data-add="free">+ Serbest</button></div>
+      <button class="btn" data-add="ramp">+ Rampa</button><button class="btn" data-add="range">+ Aralık</button><button class="btn" data-add="free">+ Serbest</button></div>
     <p class="hint">Süreleri dakika (<b>60</b>), dk:sn (<b>4:30</b>) ya da sa:dk:sn (<b>1:15:00</b>) olarak yazabilirsin. Watt her blok boyunca sabit kalır; rampa bloğu başlangıçtan bitişe kademeli artar.</p>
   </div>`;
   renderBlocks();
@@ -694,7 +698,7 @@ function renderBuilder() {
 
 function blockColor(b) {
   const ftp = state.settings.ftp, u = state.editing.unit;
-  const v = b.type === 'steady' ? b.power : b.type === 'intervals' ? b.onPower : b.type === 'ramp' ? Math.max(b.from, b.to) : null;
+  const v = b.type === 'steady' ? b.power : b.type === 'intervals' ? b.onPower : b.type === 'ramp' ? Math.max(b.from, b.to) : b.type === 'range' ? b.max : null;
   return v == null ? '#4b5363' : powerColor(toWatts(v, u, ftp), ftp);
 }
 
@@ -709,6 +713,8 @@ function renderBlocks() {
       case 'steady': f = df(i, 'duration', b.duration, 'Süre') + pf(i, 'power', b.power, 'Güç'); break;
       case 'ramp': f = df(i, 'duration', b.duration, 'Süre') + pf(i, 'from', b.from, 'Başlangıç') + pf(i, 'to', b.to, 'Bitiş'); break;
       case 'free': f = df(i, 'duration', b.duration, 'Süre') + '<span class="x">ERG kapalı, eğim %0</span>'; break;
+      case 'range': f = df(i, 'duration', b.duration, 'Süre') + pf(i, 'min', b.min, 'En düşük') + pf(i, 'max', b.max, 'En yüksek') + pf(i, 'start', b.start, 'Başlangıç')
+        + (b.min > b.max || b.start < b.min || b.start > b.max ? '<span class="x icu-err">Başlangıç en düşük ile en yüksek arasında olmalı</span>' : ''); break;
       case 'intervals':
         f = `<label class="field narrow"><span>Tekrar</span><input type="number" min="1" max="50" step="1" data-i="${i}" data-f="repeat" value="${b.repeat}"></label><span class="x">×</span>`
           + df(i, 'onDuration', b.onDuration, 'Efor süresi') + pf(i, 'onPower', b.onPower, 'Efor gücü')
@@ -739,6 +745,7 @@ function saveEditing() {
   if (!w.name) { toast('Antrenmana bir ad ver.'); return false; }
   if (!w.blocks.length || totalDuration(w) <= 0) { toast('En az bir blok ekle.'); return false; }
   if ($('#view-builder input.bad')) { toast('Kırmızı alanları düzelt.'); return false; }
+  if (w.blocks.some((b) => b.type === 'range' && !(b.min <= b.start && b.start <= b.max))) { toast('Aralık bloğunda başlangıç, en düşük ile en yüksek arasında olmalı.'); return false; }
   const copy = structuredClone(w);
   const i = state.workouts.findIndex((x) => x.id === w.id);
   if (i >= 0) state.workouts[i] = copy; else state.workouts.unshift(copy);

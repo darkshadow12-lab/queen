@@ -64,6 +64,10 @@ export function flatten(w) {
       }
     } else if (b.type === 'ramp') {
       push({ duration: b.duration, from: b.from, to: b.to, kind: 'ramp', block: bi, label: b.to >= b.from ? 'Isınma' : 'Soğuma' });
+    } else if (b.type === 'range') {
+      // Aralık: hedef `start`tan başlar, sürüşte ↑/↓ ile min–max içinde ayarlanır
+      const u = w.unit === '%' ? '% FTP' : ' W';
+      push({ duration: b.duration, from: b.start, to: b.start, lo: b.min, hi: b.max, kind: 'range', block: bi, label: `Aralık ${b.min}–${b.max}${u}` });
     } else if (b.type === 'free') {
       push({ duration: b.duration, from: null, to: null, kind: 'free', block: bi, label: 'Serbest' });
     } else {
@@ -76,7 +80,7 @@ export function flatten(w) {
 // Grafik için segmentleri watt'a çevir
 export function segsInWatts(segs, unit, ftp, bias = 100) {
   const c = (v) => (v == null ? null : Math.round((toWatts(v, unit, ftp) * bias) / 100));
-  return segs.map((s) => ({ ...s, from: c(s.from), to: c(s.to) }));
+  return segs.map((s) => ({ ...s, from: c(s.from), to: c(s.to), ...(s.lo != null ? { lo: c(s.lo), hi: c(s.hi) } : {}) }));
 }
 
 // Tahmini NP / IF / TSS (serbest bloklar FTP'nin %55'i varsayılır)
@@ -107,6 +111,7 @@ export function newBlock(type, unit, ftp) {
     case 'intervals': return { type, repeat: 5, onDuration: 180, onPower: p(110), offDuration: 180, offPower: p(55) };
     case 'ramp': return { type, duration: 600, from: p(45), to: p(70) };
     case 'free': return { type, duration: 600 };
+    case 'range': return { type, duration: 1200, min: p(55), max: p(75), start: p(55) };
     default: return { type: 'steady', duration: 1200, power: p(70) };
   }
 }

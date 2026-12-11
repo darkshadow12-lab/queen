@@ -82,7 +82,12 @@ export function docToBlocks(doc, ftp) {
     if (st.ramp || ((st.warmup || st.cooldown) && w.from !== w.to)) {
       return R(w.from) === R(w.to) ? { type: 'steady', duration: dur, power: R(w.from) } : { type: 'ramp', duration: dur, from: R(w.from), to: R(w.to) };
     }
-    return { type: 'steady', duration: dur, power: R((w.from + w.to) / 2) }; // aralık (ör. 200-220 W) → ortası
+    if (R(w.from) !== R(w.to)) {
+      // hocanın yazdığı aralık (ör. 200-220 W) → Aralık bloğu, alt sınırdan başlar
+      const lo = R(Math.min(w.from, w.to)), hi = R(Math.max(w.from, w.to));
+      return { type: 'range', duration: dur, min: lo, max: hi, start: lo };
+    }
+    return { type: 'steady', duration: dur, power: R(w.from) };
   };
   const walk = (steps) => {
     for (const st of steps || []) {
