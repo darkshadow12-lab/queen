@@ -11,6 +11,7 @@ import { buildFit, fitFileName } from './fit.js';
 import * as store from './storage.js';
 import * as sound from './sound.js';
 import * as icu from './intervals.js';
+import { analyze, keyMetrics, RPE_DESC, FEELS } from './analysis.js';
 
 // ---------- yardımcılar ----------
 const $ = (s, r = document) => r.querySelector(s);
@@ -307,6 +308,7 @@ async function uploadToIcu(rec, { quiet = false } = {}) {
     const id = await icu.uploadRide(state.settings, rec);
     rec.icu = { status: 'done', id, at: Date.now() };
     if (!quiet) toast('intervals.icu\'ya yüklendi ✓');
+    if (id && (rec.rpe || rec.feel || rec.note)) await pushFeedback(rec, { quiet: true });
   } catch (e) {
     rec.icu = { status: 'error', error: e.message };
     if (!quiet) toast(`intervals.icu'ya yüklenemedi: ${e.message}`, 6000);
@@ -450,8 +452,44 @@ function renderHud() {
   let xMin = 0, xMax;
   if (r.isWorkout) xMax = Math.max(r.total, r.x + 30);
   else { xMax = Math.max(1200, r.x + 30); xMin = xMax - 1200; }
+  renderProgress(r);
   const S = r.samples;
   drawChart($('#h-chart'), { segs: segCache.segs, ftp, maxHr: r.maxHr, xs: S.x, power: S.p, hr: S.hr, xMin, xMax, cursor: r.x, axes: true });
+}
+
+// İlerleme şeridi: bloklar süreleri oranında, biten dolu, şu anki çerçeveli ve içten doluyor
+function renderProgress(r) {
+  const el = $('#h-prog');
+  if (!r.isWorkout) { el.hidden = true; return; }
+  el.hidden = false;
+  const segs = segCache.segs, ftp = r.ftp;
+  const i = r.completed ? segs.length : r.segIndexAt(r.x);
+  const strip = $('#h-pstrip'), key = `${r.id}|${i}|${r.bias}`;
+  if (strip.dataset.key !== key) {
+    strip.dataset.key = key;
+    strip.innerHTML = segs.map((s, k) => {
+      const w = s.from == null ? null : Math.max(s.from, s.to, s.hi ?? 0);
+      const bg = w == null ? '#4b5363' : powerColor(w, ftp);
+      return `<div class="ps ${k < i ? 'done' : k === i ? 'cur' : ''}" style="flex:${s.duration} 1 0;background:${bg}" title="${esc(s.label)} · ${fmtDur(s.duration)}">${k === i ? '<i></i>' : ''}</div>`;
+    }).join('');
+  }
+  const cur = segs[i];
+  const fill = strip.querySelector('.ps.cur i');
+  if (fill && cur) fill.style.width = `${Math.min(100, ((r.x - cur.start) / cur.duration) * 100)}%`;
+  // interval setindeyken tekrar noktaları
+  let reps = '';
+  const b = cur && r.workout?.blocks[cur.block];
+  if (b?.type === 'intervals') {
+    const ons = segs.filter((s) => s.block === cur.block && s.kind === 'on');
+    const done = ons.filter((s) => s.start + s.duration <= r.x).length;
+    const now = cur.kind === 'on' ? done + 1 : done;
+    reps = `<span class="dots">${ons.map((_, k) => (k < done ? '●' : k === done && cur.kind === 'on' ? '◉' : '○')).join('')}</span>Interval ${Math.max(1, now)}/${ons.length}${cur.kind === 'off' ? ' · dinlenme' : ''}`;
+  } else if (cur) reps = esc(cur.label);
+  else reps = 'Antrenman tamamlandı 🎉';
+  const pr = $('#h-preps');
+  if (pr.innerHTML !== reps) pr.innerHTML = reps;
+  const pct = Math.min(100, Math.round((r.x / r.total) * 100));
+  setText('#h-ptotal', r.completed ? '%100' : `%${pct} · ${fmtDur(r.total - r.x)} kaldı`);
 }
 
 function renderNext(r) {
@@ -469,7 +507,9 @@ function renderNext(r) {
   el.innerHTML = items.map((s, j) => {
     const w1 = s.from == null ? null : Math.round((toWatts(s.from, r.unit, r.ftp) * r.bias) / 100);
     const w2 = s.to == null ? null : Math.round((toWatts(s.to, r.unit, r.ftp) * r.bias) / 100);
-    const pw = w1 == null ? 'Serbest' : w1 === w2 ? `${w1} W` : `${w1} → ${w2} W`;
+    const lo = s.lo == null ? null : Math.round((toWatts(s.lo, r.unit, r.ftp) * r.bias) / 100);
+    const hi = s.hi == null ? null : Math.round((toWatts(s.hi, r.unit, r.ftp) * r.bias) / 100);
+    const pw = w1 == null ? 'Serbest' : lo != null ? `${lo}–${hi} W` : w1 === w2 ? `${w1} W` : `${w1} → ${w2} W`;
     const color = w1 == null ? '#4b5363' : powerColor((w1 + w2) / 2, r.ftp);
     return `<div class="next ${j === 0 ? 'first' : ''}"><span class="chip" style="background:${color}"></span>
       <span class="muted">${j === 0 ? 'Sıradaki' : 'Sonra'}</span><b>${pw}</b><span>${fmtDur(s.duration)}</span><span class="muted">${esc(s.label)}</span></div>`;
@@ -511,6 +551,7 @@ async function finishRide() {
   }
   const rec = r.toRecord();
   rec.summary = summarize(rec);
+  if (rec.summary) rec.summary.ana = keyMetrics(rec);
   // simülasyon sürüşleri gerçek hesaba otomatik gönderilmez
   const autoUp = icu.hasKey(state.settings) && state.settings.icuAuto && !state.settings.sim;
   if (autoUp) rec.icu = { status: 'pending' };
@@ -848,13 +889,13 @@ async function renderHistory() {
     const s = r.summary || {};
     return `<tr class="click" data-id="${r.id}"><td>${fmtDate(r.startedAt)}</td><td>${esc(r.name)}</td>
       <td class="num">${fmtDur(s.duration)}</td><td class="num">${s.avgP ?? '--'} W</td><td class="num">${s.np ?? '--'} W</td>
-      <td class="num">${s.tss ?? '--'}</td><td class="num">${s.avgHr ?? '--'}</td><td class="num">${s.kj ?? '--'}</td>
+      <td class="num">${s.tss ?? '--'}</td><td class="num">${r.rpe ?? '–'}</td><td class="num">${s.avgHr ?? '--'}</td><td class="num">${s.kj ?? '--'}</td>
       <td class="num">${r.icu?.status === 'done' ? '<span class="icu-ok" title="intervals.icu\'ya yüklendi">✓</span>' : icu.hasKey(state.settings) ? `<button class="btn" data-act="icu" title="intervals.icu'ya gönder">${r.icu?.status === 'error' ? '↻ intervals' : '→ intervals'}</button>` : ''}
       <button class="btn" data-act="fit">.FIT</button></td></tr>`;
   }).join('');
   el.innerHTML = `<div class="view-head"><h1>Geçmiş</h1><span class="muted">${list.length} sürüş</span></div><br>` + (list.length
     ? `<div class="card table-wrap"><table><thead><tr><th>Tarih</th><th>Antrenman</th><th class="num">Süre</th><th class="num">Ort. güç</th>
-       <th class="num">NP</th><th class="num">TSS</th><th class="num">Ort. nabız</th><th class="num">kJ</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+       <th class="num">NP</th><th class="num">TSS</th><th class="num">RPE</th><th class="num">Ort. nabız</th><th class="num">kJ</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
     : '<div class="card"><p class="muted">Henüz kayıtlı sürüş yok. İlk antrenmanını bitirdiğinde burada görünecek.</p></div>');
 }
 $('#view-history').addEventListener('click', async (e) => {
@@ -902,6 +943,8 @@ function renderSummary() {
       <button class="btn primary" data-act="fit">.FIT indir</button></div></div>
     ${rec.icu ? `<p class="icu-line">${icuStatusHtml(rec.icu)}</p>` : ''}
     <div class="sum-grid">${tiles.map(([k, v]) => `<div class="tile"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('')}</div>
+    ${rpeCard(rec)}<br>
+    <div id="ana"></div>
     <div class="card"><canvas class="chart sum-chart" id="sum-chart"></canvas></div><br>
     <div class="zones">
       <div class="card"><div class="lbl">Güç zonları</div>${zoneRows(s.pz, POWER_ZONES, s.duration)}</div>
@@ -909,21 +952,107 @@ function renderSummary() {
     </div><br>
     ${laps}
     <p class="hint">${icu.hasKey(state.settings) ? 'intervals.icu\'ya yüklenen sürüşler oradaki bağlantıların üzerinden diğer hesaplarına da gider. ' : ''}Elle yüklemek için: strava.com → sağ üstte <b>+</b> → <b>Aktivite yükle</b> → <b>Dosya</b> → indirdiğin .fit dosyasını seç.</p>`;
+  loadAnalysis(rec);
   const S = rec.samples;
   drawChart($('#sum-chart'), { targets: S.tgt, power: S.p, hr: S.hr, ftp: rec.ftp, maxHr: rec.maxHr, xMin: 0, xMax: S.p.length, axes: true });
 }
 $('#view-summary').addEventListener('click', async (e) => {
-  const act = e.target.closest('[data-act]')?.dataset.act;
   const rec = state.summaryRec;
+  const rb = e.target.closest('[data-rpe]'), fb = e.target.closest('[data-feel]');
+  if (rb || fb) {
+    if (rb) rec.rpe = Number(rb.dataset.rpe);
+    if (fb) rec.feel = Number(fb.dataset.feel);
+    $$('#view-summary [data-rpe]').forEach((b) => b.classList.toggle('on', Number(b.dataset.rpe) === rec.rpe));
+    $$('#view-summary [data-feel]').forEach((b) => b.classList.toggle('on', Number(b.dataset.feel) === rec.feel));
+    if (rec.rpe) $('#rpe-desc').textContent = `${rec.rpe} · ${RPE_DESC[rec.rpe]}`;
+    $('#rpe-status').innerHTML = '<span class="muted">Kaydetmeyi unutma</span>';
+    return;
+  }
+  const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'back') show('history');
   else if (act === 'fit') downloadFit(rec);
   else if (act === 'icu') uploadToIcu(rec);
+  else if (act === 'rpe-save') {
+    rec.note = $('#rpe-note').value.trim();
+    await store.saveRide(rec).catch(() => {});
+    $('#rpe-status').innerHTML = '<span class="icu-ok">Kaydedildi</span>';
+    renderAnalysis(rec, null); loadAnalysis(rec);
+    if (rec.icu?.status === 'done') { await pushFeedback(rec); $('#rpe-status').innerHTML = rec.icuFeedback === 'done' ? '<span class="icu-ok">✓ Kaydedildi, intervals.icu\'ya da gönderildi</span>' : '<span class="icu-err">Kaydedildi; intervals.icu\'ya gönderilemedi</span>'; }
+  }
   else if (act === 'del' && confirm('Bu sürüş kalıcı olarak silinsin mi? Geri alınamaz.')) {
     await store.deleteRide(rec.id);
     toast('Sürüş silindi');
     show('history');
   }
 });
+
+// ---------- his puanı (RPE), his ve not ----------
+function rpeCard(rec) {
+  const btns = Array.from({ length: 10 }, (_, k) => k + 1).map((n) => `<button class="btn ${rec.rpe === n ? 'on' : ''}" data-rpe="${n}" title="${esc(RPE_DESC[n])}">${n}</button>`).join('');
+  const feels = FEELS.map(([v, t]) => `<button class="btn ${rec.feel === v ? 'on' : ''}" data-feel="${v}">${t}</button>`).join('');
+  const fb = rec.icuFeedback === 'done' ? '<span class="icu-ok">✓ intervals.icu\'ya da gönderildi</span>' : rec.icuFeedback === 'error' ? '<span class="icu-err">intervals.icu\'ya gönderilemedi</span>' : '';
+  return `<div class="card rpe-card"><div class="lbl">Nasıl hissettin?</div>
+    <div class="muted small">Efor algı puanı (RPE, 1–10): seansın geneli için, bitirdikten ~10–30 dk sonra verilen puan en güvenilirdir.</div>
+    <div class="rpe-row">${btns}</div>
+    <div class="muted small rpe-desc" id="rpe-desc">${rec.rpe ? `${rec.rpe} · ${esc(RPE_DESC[rec.rpe])}` : ''}</div>
+    <div class="muted small" style="margin-top:10px">Bugün bacakların / genel hissin</div>
+    <div class="feel-row">${feels}</div>
+    <textarea id="rpe-note" placeholder="Not: uyku, beslenme, stres, bacak hissi, hocana iletmek istediklerin…">${esc(rec.note || '')}</textarea>
+    <div class="row" style="margin-top:8px"><button class="btn primary" data-act="rpe-save">Kaydet</button><span class="small" id="rpe-status">${fb}</span></div></div>`;
+}
+async function pushFeedback(rec, { quiet = false } = {}) {
+  if (!icu.hasKey(state.settings) || rec.icu?.status !== 'done' || !rec.icu.id) return;
+  try {
+    await icu.updateActivity(state.settings, rec.icu.id, { rpe: rec.rpe, feel: rec.feel, note: rec.note || '' });
+    rec.icuFeedback = 'done';
+    if (!quiet) toast('RPE ve not intervals.icu\'ya gönderildi ✓');
+  } catch (e) {
+    rec.icuFeedback = 'error';
+    if (!quiet) toast(`intervals.icu'ya gönderilemedi: ${e.message}`, 6000);
+  }
+  await store.saveRide(rec).catch(() => {});
+}
+
+// ---------- antrenman analizi ----------
+async function loadAnalysis(rec) {
+  let prev = null;
+  try {
+    const list = await store.listRides();
+    prev = list.filter((b) => b.name === rec.name && b.id !== rec.id && b.startedAt < rec.startedAt && b.summary?.ana)
+      .sort((a, b) => b.startedAt - a.startedAt)[0] || null;
+  } catch {}
+  if (state.summaryRec !== rec) return;
+  renderAnalysis(rec, prev);
+}
+function renderAnalysis(rec, prev) {
+  const el = $('#ana');
+  if (!el) return;
+  const a = analyze(rec, prev);
+  if (a.short) { el.innerHTML = '<div class="card"><div class="lbl">Antrenman analizi</div><p class="muted">Analiz için sürüş en az 10 dakika olmalı.</p></div>'; return; }
+  const ex = a.exec, ld = a.load;
+  const m = [];
+  if (ex.compliance != null) m.push(['Hedefe uyum', `%${ex.compliance}`, 'Gücün ERG hedefinin ±%5\'inde kaldığı süre']);
+  if (ex.cad) m.push(['Kadans (iş)', `${ex.cad.avg} rpm`, `değişkenlik ±${ex.cad.sd}${ex.cad.lowMin ? ` · ${ex.cad.lowMin} dk <70 rpm` : ''}`]);
+  if (ex.reps) m.push(['Tekrarlar', `${ex.reps.n} tekrar`, `kadans ${ex.reps.cadFirst ?? '–'} → ${ex.reps.cadLast ?? '–'} · tepe nabız ${ex.reps.hrPeakFirst ?? '–'} → ${ex.reps.hrPeakLast ?? '–'}`]);
+  if (ex.hrr != null) m.push(['Dinlenmede nabız düşüşü', `${ex.hrr} atım/dk`, 'eforun sonundan dinlenmenin 60. sn\'sine']);
+  if (ex.decoupling != null) m.push(['Nabız-güç kayması', `%${ex.decoupling}`, `${ex.decouplingMin} dk sabit blok · <%5 iyi dayanıklılık`]);
+  if (a.keys?.ef) m.push(['Verimlilik faktörü', a.keys.ef.toFixed(2), 'NP / ort. nabız · aynı seansta zamanla artmalı']);
+  const loadLine = [`TSS ${ld.tss} (${ld.label})`, `IF ${ld.if.toFixed(2)}`];
+  if (ld.srpe) loadLine.push(`seans RPE yükü ${ld.srpe}`);
+  el.innerHTML = `<div class="card ana">
+    <div class="lbl">Antrenman analizi</div>
+    <div class="ana-head"><span class="tag">${esc(a.type.zone)}</span><h3>${esc(a.type.name)}${a.secondaryName ? ` <span class="muted">+ ${esc(a.secondaryName)}</span>` : ''}</h3></div>
+    <div class="ana-sec"><div class="k">Fizyolojik uyaran</div>${a.physiology.map((t) => `<p>${esc(t)}</p>`).join('')}</div>
+    ${m.length ? `<div class="ana-sec"><div class="k">Uygulama kalitesi</div><div class="ana-grid">${m.map(([k, v, d]) => `<div><span class="k">${k}</span><span class="v">${v}</span><small>${esc(d)}</small></div>`).join('')}</div></div>` : ''}
+    <div class="ana-sec"><div class="k">Yük ve enerji</div><p>${loadLine.join(' · ')}</p>
+      <p>≈ ${a.energy.kcal} kcal · ≈ ${a.energy.cho} g karbonhidrat · ≈ ${a.energy.fat} g yağ (tahmini)</p>
+      ${ld.srpe ? '' : '<p class="muted small">RPE girersen iç yük (seans RPE) ve beklenen eforla karşılaştırma da eklenir.</p>'}</div>
+    <div class="ana-sec"><div class="k">Bir sonraki sefer için</div><ul>${a.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
+    <div class="ana-sec"><div class="k">Toparlanma</div>${a.recovery.map((t) => `<p>${esc(t)}</p>`).join('')}</div>
+    ${a.cmp ? `<div class="ana-sec"><div class="k">Geçen sefere göre · ${fmtDate(a.cmp.date)}</div><ul>${a.cmp.items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
+    <p class="hint">${a.notes.map(esc).join(' ')} Bu analiz bilgilendirme amaçlıdır; planı hocan belirler.</p>
+  </div>`;
+}
 
 function downloadBlob(blob, name) {
   const a = document.createElement('a');

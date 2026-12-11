@@ -46,6 +46,12 @@ Hedefler **Watt** veya **% FTP** olarak girilebilir. Süreler `60` (dk), `4:30` 
 
 Grafiklerde fareyi bir aralığın üzerine getirince o aralığın hedef watt'ı, %FTP'si ve süresi görünür. Özet grafiğinde hedef, gerçek güç ve nabız gösterilir.
 
+## Sürüş sonrası
+
+- **İlerleme şeridi:** sürüş ekranının üstünde bloklar, interval tekrarları (●●◉○○) ve kalan süre.
+- **Nasıl hissettin?** Özet ekranında RPE (1–10), günlük his ve not. Kaydedince intervals.icu'daki aktiviteye de gider.
+- **Antrenman analizi:** seansın türü ve fizyolojik uyaranı, hedefe uyum, kadans ve nabız tutarlılığı, nabız-güç kayması, iç/dış yük (RPE ile karşılaştırma), tahmini enerji, öneriler, toparlanma ve aynı antrenmanın önceki hâliyle karşılaştırma. Cihaz içinde hesaplanır; bilgilendirme amaçlıdır.
+
 ## Strava
 
 Sürüş bitince özet ekranındaki ya da Geçmiş'teki **.FIT indir** düğmesine bas.

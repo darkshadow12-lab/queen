@@ -10,7 +10,7 @@ async function api(s, path, opts = {}) {
   if (!hasKey(s)) throw new Error('intervals.icu API anahtarı girilmemiş');
   let res;
   try {
-    res = await fetch(BASE + path, {
+    res = await fetch(path.startsWith('https://') ? path : BASE + path, {
       ...opts,
       headers: { Authorization: 'Basic ' + btoa('API_KEY:' + s.icuKey.trim()), ...(opts.headers || {}) },
     });
@@ -134,6 +134,17 @@ export async function uploadRide(s, rec) {
   if (rec.workout?.icuEventId) q.set('paired_event_id', String(rec.workout.icuEventId));
   const res = await api(s, `/activities?${q}`, { method: 'POST', body: fd });
   return res?.id || res?.activities?.[0]?.id || null;
+}
+
+// Yüklenmiş aktiviteye his puanı (RPE 1–10), his (1 çok güçlü … 5 çok zayıf) ve not ekle
+export async function updateActivity(s, id, { rpe, feel, note }) {
+  const body = {};
+  if (rpe) body.icu_rpe = rpe;
+  if (feel) body.feel = feel;
+  if (note != null) body.description = note;
+  return api(s, `https://intervals.icu/api/v1/activity/${encodeURIComponent(id)}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
 }
 
 export const activityUrl = (id) => `https://intervals.icu/activities/${encodeURIComponent(id)}`;

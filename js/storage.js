@@ -53,7 +53,7 @@ async function tx(stores, mode, fn) {
 }
 
 export function saveRide(rec) {
-  const brief = { id: rec.id, startedAt: rec.startedAt, name: rec.name, icu: rec.icu, summary: { ...rec.summary, laps: undefined, pz: undefined, hz: undefined } };
+  const brief = { id: rec.id, startedAt: rec.startedAt, name: rec.name, icu: rec.icu, rpe: rec.rpe, summary: { ...rec.summary, laps: undefined, pz: undefined, hz: undefined } };
   return tx(['rides', 'summaries'], 'readwrite', (t) => { t.objectStore('rides').put(rec); t.objectStore('summaries').put(brief); });
 }
 export const getRide = (id) => tx('rides', 'readonly', (t) => t.objectStore('rides').get(id));
