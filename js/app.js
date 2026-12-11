@@ -1081,7 +1081,7 @@ function renderSettings() {
         <p class="hint">FTP güç zonlarını ve %FTP antrenmanlarını, maksimum nabız nabız zonlarını belirler. Kilo W/kg ve sanal hız için kullanılır.</p>
       </div>
       <div class="card"><div class="lbl">Sürüş</div>
-        ${check('autoPause', 'Otomatik duraklat', 'Pedal durunca süre durur, pedal çevirince devam eder.')}
+        ${check('autoPause', 'Otomatik duraklat', 'Güç 0 W\'a düşünce 3 sn sonra süre durur, pedal çevirince kendiliğinden devam eder.')}
         ${check('sounds', 'Sesli uyarılar', 'Blok bitmeden 3-2-1 bip, geçişte uzun bip.')}
         ${check('wakeLock', 'Ekranı uyanık tut', 'Sürüş sırasında Mac ekranı kararmaz.')}
       </div>

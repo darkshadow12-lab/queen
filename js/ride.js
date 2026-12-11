@@ -124,7 +124,9 @@ export class Ride extends Emitter {
   step(ts) {
     const L = this.getLive();
     const p = L.power, c = L.cadence, hr = L.hr;
-    const moving = (p != null && p > 10) || (c != null && c > 10);
+    // Güç verisi varsa hareket gücü belirler: pedal bırakılınca volan dönmeye devam ettiği için
+    // kadans bir süre sıfır olmayabilir, güç ise hemen ~0'a düşer. Güç yoksa kadansa bakılır.
+    const moving = p != null ? p > 15 : c != null && c > 10;
     if (this.state === 'running') {
       if (this.settings.autoPause && !moving) { if (++this._idle >= 3) this.pause(true); }
       else this._idle = 0;
