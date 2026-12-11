@@ -488,7 +488,7 @@ hudButton('#c-finish', () => finishRide());
 
 document.addEventListener('keydown', (e) => {
   const r = state.ride;
-  if (!r || state.view !== 'ride' || e.target.matches('input, textarea, select')) return;
+  if (!r || state.view !== 'ride' || e.target.matches?.('input, textarea, select')) return;
   if (e.code === 'Space') { e.preventDefault(); r.togglePause(); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); r.adjust(1); }
   else if (e.key === 'ArrowDown') { e.preventDefault(); r.adjust(-1); }
