@@ -67,9 +67,9 @@ export function flatten(w) {
     } else if (b.type === 'range') {
       // Aralık: hedef `start`tan başlar, sürüşte ↑/↓ ile min–max içinde ayarlanır
       const u = w.unit === '%' ? '% FTP' : ' W';
-      // varsayılan: hedef sabit, sadece ↑/↓ (+/−) ile aralıkta değişir; follow: true → hedef watt'ını takip eder
+      // varsayılan: taban hedef sabit, efor verince yükselir, bırakınca tabana döner; fixed: true → tamamen sabit
       const start = Number.isFinite(b.start) ? b.start : b.min;
-      push({ duration: b.duration, from: start, to: start, lo: b.min, hi: b.max, freeRange: !!b.follow, kind: 'range', block: bi, label: `Aralık ${b.min}–${b.max}${u}` });
+      push({ duration: b.duration, from: start, to: start, lo: b.min, hi: b.max, freeRange: !b.fixed, kind: 'range', block: bi, label: `Aralık ${b.min}–${b.max}${u}` });
     } else if (b.type === 'free') {
       push({ duration: b.duration, from: null, to: null, kind: 'free', block: bi, label: 'Serbest' });
     } else {

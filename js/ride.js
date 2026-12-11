@@ -42,7 +42,7 @@ export class Ride extends Emitter {
     this.segAcc = newAcc();
     this.totAcc = newAcc();
     this.np = { q: [], sum: 0, acc: 0, n: 0 };
-    this.follow = null; // takip eden aralıkta o anki ERG hedefi (W)
+    this.surge = null; // efor aralığında geçici yüksek hedef (W); null → taban hedef
   }
 
   get isWorkout() { return this.segs.length > 0; }
@@ -55,19 +55,19 @@ export class Ride extends Emitter {
     return -1;
   }
 
-  targetAt(x) {
+  targetAt(x, noSurge = false) {
     const i = this.segIndexAt(x);
     if (i < 0) return this.ergOn ? this.freeTarget : null; // serbest sürüş / antrenman bitti
     const s = this.segs[i];
     if (s.from == null) return null; // serbest blok
-    if (s.freeRange && this.follow != null && s === this.currentSeg) {
-      const r = this.rangeOf(s);
-      return Math.min(r.hi, Math.max(r.lo, this.follow)); // takip eden aralık: o anki hedef
-    }
     const v = s.from + ((s.to - s.from) * (x - s.start)) / s.duration;
     const t = Math.max(0, Math.round((toWatts(v, this.unit, this.ftp) * this.bias) / 100) + this.offset);
     const r = this.rangeOf(s);
-    return r ? Math.min(r.hi, Math.max(r.lo, t)) : t;
+    if (!r) return t;
+    const base = Math.min(r.hi, Math.max(r.lo, t));
+    // efor aralığı: efor algılanınca hedef geçici olarak yükselir, tabanın altına inmez
+    if (!noSurge && s.freeRange && this.surge != null && s === this.currentSeg) return Math.min(r.hi, Math.max(base, this.surge));
+    return base;
   }
   // Aralık bloğunun sınırları (watt, yoğunluk dahil); aralık değilse null
   rangeOf(s) {
@@ -79,22 +79,25 @@ export class Ride extends Emitter {
   currentTarget() { return this.targetAt(this.x); }
   get inFreeRange() { return !!(this.ergOn && this.currentSeg?.freeRange); }
 
-  // Takip eden aralık (Zwift'teki gibi): ERG açık kalır ama hedef senin gücünü izler.
-  // Ayağa kalkıp ya da biraz daha basıp gücü yükseltince hedef yükselir, gevşeyince düşer;
-  // hiçbir zaman aralığın dışına çıkmaz. ERG kısa sürede gücü hedefe çektiği için
-  // sapmalar anlık görünür; ölü bant gürültüyü yok sayar.
-  updateFollow(p1) {
-    if (!this.inFreeRange || this.state !== 'running' || p1 == null || p1 < 20) return;
-    const r = this.currentRange, cur = this.currentTarget();
-    const diff = p1 - cur;
-    // anlık gürültüye kanmamak için sapma 2 sn üst üste aynı yönde olmalı
-    const dir = diff > 8 ? 1 : diff < -8 ? -1 : 0;
-    this._fdir = dir && dir === this._fdirPrev ? dir : 0;
-    this._fdirPrev = dir;
-    let next = cur;
-    if (this._fdir > 0) next = cur + Math.max(4, Math.round(diff * 0.6));
-    else if (this._fdir < 0) next = cur - Math.max(4, Math.round(-diff * 0.5));
-    this.follow = Math.min(r.hi, Math.max(r.lo, next));
+  // Efor aralığı: sabit çevirirken ERG taban watt'ı (başlangıç, +/− ile ayarlı) korur.
+  // Ayağa kalkıp ya da sertçe basıp gücü 2 sn üst üste hedefin 12 W üstüne çıkarırsan
+  // hedef o güce yükselir (en fazla üst sınır). Efor 5 sn görülmezse hedef saniyede 4 W
+  // azalarak tabana döner; efor sürerse güç yine hedefin üstüne çıkar ve hedef yüksek kalır.
+  updateSurge(p1, now) {
+    if (!this.inFreeRange || this.state !== 'running') { this.surge = null; this._sc = 0; return; }
+    const r = this.currentRange, base = this.targetAt(this.x, true), cur = this.currentTarget();
+    // efor sırasında eşik düşük: hedef inerken hâlâ basıyorsan güç hemen hedefin üstüne çıkar
+    const thr = this.surge != null ? 7 : 12;
+    if (p1 != null && p1 > 20 && p1 - cur > thr) {
+      if (++this._sc >= 2) {
+        this.surge = Math.min(r.hi, Math.max(cur, Math.round(p1)));
+        this.surgeUntil = now + 5000;
+      }
+    } else this._sc = 0;
+    if (this.surge != null && now >= this.surgeUntil) {
+      this.surge -= 4;
+      if (this.surge <= base) this.surge = null;
+    }
   }
   get ergActive() { return this.ergOn && this.currentTarget() != null; }
   get currentSeg() { const i = this.segIndexAt(this.x); return i < 0 ? null : this.segs[i]; }
@@ -129,7 +132,7 @@ export class Ride extends Emitter {
       this.resume();
     }
     if (this.state === 'running') this.record(ts, p, c, hr);
-    this.updateFollow(p);
+    this.updateSurge(p, ts);
     this.updateControl();
     this.emit('step');
   }
@@ -187,12 +190,8 @@ export class Ride extends Emitter {
     this.segIdx = i;
     this.segAcc = newAcc();
     this.offset = 0;
-    // takip eden aralık başlangıç hedefinden başlar
-    const s = this.segs[i];
-    if (s?.freeRange) {
-      const r = this.rangeOf(s);
-      this.follow = Math.min(r.hi, Math.max(r.lo, Math.round((toWatts(s.from, this.unit, this.ftp) * this.bias) / 100)));
-    } else this.follow = null;
+    this.surge = null;
+    this._sc = 0;
     this.emit('segment', i);
   }
 
@@ -207,14 +206,9 @@ export class Ride extends Emitter {
   adjust(dir) {
     if (this.ergActive) {
       const r = this.currentRange;
-      if (r && this.inFreeRange) {
-        // takip eden aralıkta ↑/↓ hedefi elle kaydırır, yine aralıkta kalır
-        const before = this.currentTarget();
-        this.follow = Math.min(r.hi, Math.max(r.lo, before + 5 * dir));
-        if (this.follow === before) this.emit('limit', dir > 0 ? r.hi : r.lo);
-      } else if (r) {
-        // aralıkta: hedef sınırların dışına çıkmaz, ofset de sınırda birikmez
-        const before = this.currentTarget();
+      if (r) {
+        // aralıkta: +/− taban hedefi değiştirir, sınırların dışına çıkmaz, ofset de sınırda birikmez
+        const before = this.targetAt(this.x, true);
         const want = Math.min(r.hi, Math.max(r.lo, before + 5 * dir));
         this.offset += want - before;
         if (want === before) this.emit('limit', dir > 0 ? r.hi : r.lo);

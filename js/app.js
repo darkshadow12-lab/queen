@@ -380,9 +380,9 @@ function renderHud() {
   setText('#h-mode', erg ? 'ERG' : 'EĞİM');
   $('#h-mode').classList.toggle('off', !erg);
   const rng = r.currentRange;
-  const follow = r.inFreeRange;
-  if (follow) setText('#h-mode', 'ERG · TAKİP');
-  setText('#h-target', erg ? `Hedef ${tgt} W${rng ? ` · aralık ${rng.lo}–${rng.hi}${follow ? ' · watt\'ını takip ediyor' : ''}` : ''}` : tgt != null ? `Hedef ${tgt} W · eğim %${r.grade}` : `Eğim %${r.grade}`);
+  const surging = r.inFreeRange && r.surge != null, base = rng ? r.targetAt(r.x, true) : null;
+  if (r.inFreeRange) setText('#h-mode', surging ? 'ERG · EFOR' : 'ERG');
+  setText('#h-target', erg ? `Hedef ${tgt} W${rng ? (surging ? ` · taban ${base} · üst ${rng.hi}` : ` · aralık ${rng.lo}–${rng.hi}`) : ''}` : tgt != null ? `Hedef ${tgt} W · eğim %${r.grade}` : `Eğim %${r.grade}`);
 
   const hr = L.hr;
   setText('#h-hr', n0(hr));
@@ -428,7 +428,7 @@ function renderHud() {
   $('#c-erg').classList.toggle('on', r.ergOn);
   setText('#c-erg', r.ergOn ? 'ERG açık' : 'ERG kapalı');
   if (erg) {
-    if (rng) { setText('#c-adj-label', `Aralık ${rng.lo}–${rng.hi}`); setText('#c-adj-val', `${tgt} W`); }
+    if (rng) { setText('#c-adj-label', `Taban · ${rng.lo}–${rng.hi}`); setText('#c-adj-val', `${base} W`); }
     else if (seg) { setText('#c-adj-label', 'Bu blok'); setText('#c-adj-val', `${r.offset >= 0 ? '+' : ''}${r.offset} W`); }
     else { setText('#c-adj-label', 'Hedef'); setText('#c-adj-val', `${tgt} W`); }
   } else {
@@ -717,8 +717,8 @@ function renderBlocks() {
       case 'free': f = df(i, 'duration', b.duration, 'Süre') + '<span class="x">ERG kapalı, eğim %0</span>'; break;
       case 'range': f = df(i, 'duration', b.duration, 'Süre') + pf(i, 'min', b.min, 'En düşük') + pf(i, 'max', b.max, 'En yüksek') + pf(i, 'start', b.start ?? b.min, 'Başlangıç')
         + `<label class="field"><span>Hissiyat</span><select data-i="${i}" data-mode="1">
-            <option value="fixed" ${b.follow ? '' : 'selected'}>Sabit, +/− ile ayarla</option>
-            <option value="follow" ${b.follow ? 'selected' : ''}>Watt'ımı takip etsin</option></select></label>`
+            <option value="surge" ${b.fixed ? '' : 'selected'}>Sabit taban, efor verince artsın</option>
+            <option value="fixed" ${b.fixed ? 'selected' : ''}>Tamamen sabit</option></select></label>`
         + (b.min > b.max ? '<span class="x icu-err">En düşük, en yüksekten büyük olamaz</span>' : ''); break;
       case 'intervals':
         f = `<label class="field narrow"><span>Tekrar</span><input type="number" min="1" max="50" step="1" data-i="${i}" data-f="repeat" value="${b.repeat}"></label><span class="x">×</span>`
@@ -769,7 +769,7 @@ vb.addEventListener('input', (e) => {
   const t = e.target, w = state.editing;
   if (t.id === 'b-name') { w.name = t.value; return; }
   if (t.id === 'b-desc') { w.description = t.value; return; }
-  if (t.dataset.mode) { const b = w.blocks[+t.dataset.i]; b.follow = t.value === 'follow'; delete b.erg; updatePreview(); return; }
+  if (t.dataset.mode) { const b = w.blocks[+t.dataset.i]; b.fixed = t.value === 'fixed'; delete b.erg; delete b.follow; updatePreview(); return; }
   if (!t.dataset.f) return;
   const b = w.blocks[+t.dataset.i], f = t.dataset.f;
   let bad;

@@ -178,7 +178,7 @@ export function chartInfoAt(canvas, clientX) {
     if (s.from == null) lines.push({ text: 'Serbest · ERG kapalı' });
     else if (s.lo != null) {
       lines.push({ text: `${s.lo}–${s.hi} W`, big: true, color: powerColor(s.hi, o.ftp) });
-      lines.push({ text: s.freeRange ? `ERG watt'ını takip eder · ${s.from} W'tan başlar` : `sabit ${s.from} W · ↑/↓ ile aralıkta ayarla` });
+      lines.push({ text: s.freeRange ? `taban ${s.from} W · efor verince ${s.hi} W'a kadar artar` : `sabit ${s.from} W · +/− ile aralıkta ayarla` });
     }
     else if (s.from === s.to) lines.push({ text: `${s.from} W${pct(s.from, o.ftp)}`, big: true, color: powerColor(s.from, o.ftp) });
     else {
