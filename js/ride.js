@@ -104,11 +104,12 @@ export class Ride extends Emitter {
 
   start() {
     if (this.state !== 'ready') return;
-    this.startedAt = Date.now();
-    // Otomatik duraklatma açıksa ilk pedal darbesinde başlar
-    this.state = this.settings.autoPause ? 'paused' : 'running';
+    this.startedAt ??= Date.now();
+    // Otomatik duraklatma açıksa ilk pedal darbesinde başlar.
+    // Yarım kalan sürüşe devam ederken her zaman duraklatılmış başlar (cihazlar bağlansın diye).
+    this.state = this.settings.autoPause || this.restored ? 'paused' : 'running';
     this.autoPaused = this.settings.autoPause;
-    this.segIdx = this.segIndexAt(0);
+    this.segIdx = this.segIndexAt(this.x);
     this._next = Date.now() + 1000;
     this._timer = setInterval(() => this.tick(), 200);
     this.updateControl();
@@ -284,6 +285,50 @@ export class Ride extends Emitter {
   segStats() {
     const a = this.segAcc;
     return { avgP: accAvg(a, 'p'), avgHr: accAvg(a, 'hr'), avgCad: accAvg(a, 'c') };
+  }
+
+  // Taslakla birlikte saklanan, kaldığı yerden devam etmek için gereken durum
+  liveState() {
+    return {
+      x: this.x, bias: this.bias, offset: this.offset, ergOn: this.ergOn, freeTarget: this.freeTarget,
+      grade: this.grade, completed: this.completed, distance: this.distance,
+    };
+  }
+
+  // Yarım kalmış sürüşü (taslak) kaldığı yerden sürdürmek için yeniden kurar.
+  // Kayıt aynı kalır (aynı id, başlangıç zamanı ve örnekler); aradaki kesinti mola gibi görünür.
+  static fromDraft(d, { settings, getLive }) {
+    const r = new Ride({ workout: d.workout, settings, getLive });
+    const S = d.samples, n = S.t.length, L = d.live || {};
+    r.restored = true;
+    r.id = d.id;
+    r.startedAt = d.startedAt;
+    r.ftp = d.ftp ?? r.ftp;
+    r.maxHr = d.maxHr ?? r.maxHr;
+    r.unit = d.unit || r.unit;
+    r.samples = S;
+    r.x = L.x ?? (n ? S.x[n - 1] + 1 : 0);
+    r.bias = L.bias ?? 100;
+    r.offset = L.offset ?? 0;
+    r.ergOn = L.ergOn ?? r.ergOn;
+    r.freeTarget = L.freeTarget ?? null;
+    r.grade = L.grade ?? 0;
+    r.completed = L.completed ?? (r.isWorkout && r.x >= r.total);
+    if (r.completed) r.ergOn = L.ergOn ?? false;
+    r.distance = L.distance ?? (n ? S.dist[n - 1] : 0);
+    r.speed = 0;
+    // canlı ortalamalar ve NP birikimini örneklerden yeniden hesapla
+    const np = r.np;
+    for (let i = 0; i < n; i++) {
+      addAcc(r.totAcc, S.p[i], S.hr[i], S.cad[i]);
+      const pv = S.p[i] || 0;
+      np.q.push(pv); np.sum += pv;
+      if (np.q.length > 30) np.sum -= np.q.shift();
+      if (np.q.length === 30) { np.acc += (np.sum / 30) ** 4; np.n++; }
+    }
+    r.segIdx = r.segIndexAt(r.x);
+    for (let i = n - 1; i >= 0 && S.seg[i] === r.segIdx; i--) addAcc(r.segAcc, S.p[i], S.hr[i], S.cad[i]);
+    return r;
   }
 
   toRecord() {

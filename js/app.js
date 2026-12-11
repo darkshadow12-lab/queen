@@ -349,7 +349,13 @@ function startRide() {
   sound.unlock();
   if (!isConnected('trainer') && !confirm('Trainer bağlı değil. Yine de başlatılsın mı?')) return;
   const w = state.selected === 'free' ? null : findWorkout(state.selected);
-  const ride = new Ride({ workout: w, settings: state.settings, getLive });
+  beginRide(new Ride({ workout: w, settings: state.settings, getLive }));
+}
+
+// Taslağı (yarım kalan sürüş + devam durumu) IndexedDB'ye yazar
+const saveDraftOf = (ride) => store.saveDraft({ ...ride.toRecord(), live: ride.liveState() }).catch(() => {});
+
+function beginRide(ride) {
   state.ride = ride;
   ride.on('control', applyControl);
   ride.on('step', () => {
@@ -357,15 +363,30 @@ function startRide() {
     renderDevices(false);
     if (ride.duration > 0 && ride.duration % 30 === 0 && ride._drafted !== ride.duration) {
       ride._drafted = ride.duration;
-      store.saveDraft(ride.toRecord()).catch(() => {});
+      saveDraftOf(ride);
     }
   });
-  ride.on('state', () => { if (state.view === 'ride') renderHud(); });
+  ride.on('state', () => {
+    if (state.view === 'ride') renderHud();
+    // duraklayınca son durumu hemen sakla (30 sn beklemeden)
+    if (ride.state === 'paused' && ride.duration > 0) { ride._drafted = ride.duration; saveDraftOf(ride); }
+  });
   ride.on('limit', (w) => toast(`Aralığın sınırı: ${w} W`, 1500));
   ride.on('complete', () => toast('Antrenman tamamlandı! 🎉 Serbest sürüşe geçildi. Bitirmek için “Bitir”e bas.', 7000));
   ride.start();
   wakeLock(true);
   renderRide();
+}
+
+// Yarım kalan sürüşü kaldığı yerden sürdür
+function resumeDraft(draft) {
+  if (state.ride) { toast('Önce süren sürüşü bitir.'); return false; }
+  sound.unlock();
+  beginRide(Ride.fromDraft(draft, { settings: state.settings, getLive }));
+  show('ride');
+  const how = state.settings.autoPause ? 'pedala basınca kayıt kaldığı yerden sürer' : 'hazır olunca “Devam”a bas';
+  toast(`Sürüş duraklatılmış olarak açıldı. Önce trainer ve nabzı bağla, sonra ${how}.`, 8000);
+  return true;
 }
 
 let segCache = { ride: null, bias: null, segs: [] };
@@ -1206,7 +1227,8 @@ async function init() {
   const draft = await store.getDraft().catch(() => null);
   if (draft?.samples?.t?.length >= 30) {
     addBanner(`Yarım kalmış bir sürüş bulundu: <b>${esc(draft.name)}</b> (${fmtDur(draft.samples.t.length)}).`, [
-      ['Geçmişe kaydet', async () => { draft.summary = summarize(draft); await store.saveRide(draft); await store.clearDraft(); toast('Sürüş kaydedildi'); }],
+      ['Devam et', async () => { resumeDraft(draft); }],
+      ['Geçmişe kaydet', async () => { delete draft.live; draft.summary = summarize(draft); await store.saveRide(draft); await store.clearDraft(); toast('Sürüş kaydedildi'); }],
       ['Sil', async () => { await store.clearDraft(); }],
     ]);
   } else if (draft) {
