@@ -345,6 +345,23 @@ function applyControl(ctl) {
   else t.setSim(ctl.grade);
 }
 
+// ERG bekçisi: pedal çevrilirken güç 15 sn boyunca hedefin belirgin altında kalırsa
+// trainer komutu kaçırmış sayılır; kontrol yeniden alınır ve hedef tekrar gönderilir.
+// Hedefe dokunmaz, yalnızca aynı hedefi trainer'a yeniden iletir.
+let ergLagSince = null;
+function ergWatchdog(r) {
+  const t = dev('trainer'), c = r.control, now = performance.now();
+  const p = getLive().power3;
+  const lagging = t?.refresh && r.state === 'running' && c?.mode === 'erg' &&
+    p != null && p >= 30 && p < c.watts - Math.max(20, c.watts * 0.15);
+  if (!lagging) { ergLagSince = null; return; }
+  ergLagSince ??= now;
+  if (now - ergLagSince < 15000) return;
+  ergLagSince = null;
+  t.refresh();
+  toast(`Trainer ${c.watts} W hedefini tutmadı; ERG komutu yeniden gönderildi.`);
+}
+
 function startRide() {
   sound.unlock();
   if (!isConnected('trainer') && !confirm('Trainer bağlı değil. Yine de başlatılsın mı?')) return;
@@ -359,6 +376,7 @@ function beginRide(ride) {
   state.ride = ride;
   ride.on('control', applyControl);
   ride.on('step', () => {
+    ergWatchdog(ride);
     if (state.view === 'ride') renderHud();
     renderDevices(false);
     if (ride.duration > 0 && ride.duration % 30 === 0 && ride._drafted !== ride.duration) {

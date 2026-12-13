@@ -129,6 +129,7 @@ export class Trainer extends BleSensor {
     this.cp = null;
     this.applied = null;
     this.pending = null;
+    this._needControl = false;
     this.ibdCadence = false;
     let ftms = null;
     try { ftms = await server.getPrimaryService(FTMS); } catch {}
@@ -213,9 +214,12 @@ export class Trainer extends BleSensor {
     const run = async () => {
       if (!this.cp) throw new Error('kontrol yok');
       const op = bytes[0];
+      // Zamanlayıcı yalnızca kendi beklemesini temizler: önceki komutun zamanlayıcısı aynı türdeki
+      // sonraki komutun beklemesini silerse kuyruk sonsuza dek kilitlenirdi (hedef trainer'a gitmezdi).
       const resp = new Promise((resolve) => {
-        this.pending = { op, resolve };
-        setTimeout(() => { if (this.pending?.op === op) { this.pending = null; resolve(null); } }, 2000);
+        const me = { op, resolve };
+        this.pending = me;
+        setTimeout(() => { if (this.pending === me) this.pending = null; resolve(null); }, 2000);
       });
       const data = new Uint8Array(bytes);
       if (this.cp.writeValueWithResponse) await this.cp.writeValueWithResponse(data);
@@ -229,11 +233,18 @@ export class Trainer extends BleSensor {
   }
 
   async controlled(bytes) {
-    try { await this.command(bytes); }
+    try { return await this.command(bytes); }
     catch (e) {
-      if (e.code === 0x05) { await this.command([0x00]); await this.command(bytes); } // kontrol kaybolduysa tekrar al
-      else throw e;
+      if (e.code === 0x05) { await this.command([0x00]); return await this.command(bytes); } // kontrol kaybolduysa tekrar al
+      throw e;
     }
+  }
+
+  // Trainer hedefi tutmuyorsa: kontrolü yeniden al ve son hedefi baştan gönder
+  refresh() {
+    this.applied = null;
+    this._needControl = true;
+    this.pump();
   }
 
   setErg(watts) { this.desired = { mode: 'erg', watts: Math.max(0, Math.round(watts)) }; this.pump(); }
@@ -247,12 +258,20 @@ export class Trainer extends BleSensor {
       while (this.desired && JSON.stringify(this.desired) !== JSON.stringify(this.applied)) {
         const d = this.desired;
         try {
+          if (this._needControl) {
+            await this.command([0x00]); // kontrol iste
+            await this.command([0x07]).catch(() => {}); // başlat/devam
+            this._needControl = false;
+          }
+          let r;
           if (d.mode === 'erg') {
-            await this.controlled([0x05, d.watts & 0xff, (d.watts >> 8) & 0xff]);
+            r = await this.controlled([0x05, d.watts & 0xff, (d.watts >> 8) & 0xff]);
           } else {
             const g = Math.round(d.grade * 100); // 0.01% çözünürlük
-            await this.controlled([0x11, 0x00, 0x00, g & 0xff, (g >> 8) & 0xff, 40, 51]); // rüzgar 0, crr 0.004, cw 0.51
+            r = await this.controlled([0x11, 0x00, 0x00, g & 0xff, (g >> 8) & 0xff, 40, 51]); // rüzgar 0, crr 0.004, cw 0.51
           }
+          // Yanıt gelmediyse uygulandı sayma: bir sonraki saniyede kontrolü yeniden alıp tekrar gönder
+          if (r == null) { this._needControl = true; break; }
           this.applied = d;
         } catch (e) {
           console.warn('Trainer komutu başarısız', e);
