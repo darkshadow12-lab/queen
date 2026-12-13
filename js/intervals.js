@@ -122,6 +122,9 @@ export function stepHr(st, hrc = {}) {
 }
 
 // intervals.icu workout_doc adımlarını uygulama bloklarına çevir (birim: Watt)
+// Aralığın ortası, 5 W'a yuvarlanmış ve aralık içinde
+const rangeMid = (lo, hi) => Math.min(hi, Math.max(lo, Math.round((lo + hi) / 10) * 5));
+
 export function docToBlocks(doc, ftp, hrc) {
   const blocks = [];
   const R = (v) => Math.round(v);
@@ -139,9 +142,10 @@ export function docToBlocks(doc, ftp, hrc) {
       return R(w.from) === R(w.to) ? { type: 'steady', duration: dur, power: R(w.from) } : { type: 'ramp', duration: dur, from: R(w.from), to: R(w.to) };
     }
     if (R(w.from) !== R(w.to)) {
-      // hocanın yazdığı aralık (ör. 200-220 W) → Aralık bloğu, alt sınırdan başlar
+      // hocanın yazdığı aralık (ör. 200-220 W) → Aralık bloğu. Zwift ve diğerleri gibi ERG hedefi
+      // aralığın ortası (5 W'a yuvarlı) ve sabit; ↑/↓ ile aralık içinde ayarlanır.
       const lo = R(Math.min(w.from, w.to)), hi = R(Math.max(w.from, w.to));
-      return { type: 'range', duration: dur, min: lo, max: hi, start: lo };
+      return { type: 'range', duration: dur, min: lo, max: hi, start: rangeMid(lo, hi), fixed: true };
     }
     return { type: 'steady', duration: dur, power: R(w.from) };
   };

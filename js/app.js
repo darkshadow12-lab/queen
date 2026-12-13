@@ -470,7 +470,7 @@ function renderHud() {
   $('#c-erg').classList.toggle('on', r.ergOn);
   setText('#c-erg', r.ergOn ? 'ERG açık' : 'ERG kapalı');
   if (erg) {
-    if (rng) { setText('#c-adj-label', `Taban · ${rng.lo}–${rng.hi}`); setText('#c-adj-val', `${base} W`); }
+    if (rng) { setText('#c-adj-label', `${r.currentSeg?.freeRange ? 'Taban' : 'Hedef'} · ${rng.lo}–${rng.hi}`); setText('#c-adj-val', `${base} W`); }
     else if (seg) { setText('#c-adj-label', 'Bu blok'); setText('#c-adj-val', `${r.offset >= 0 ? '+' : ''}${r.offset} W`); }
     else { setText('#c-adj-label', 'Hedef'); setText('#c-adj-val', `${tgt} W`); }
   } else {

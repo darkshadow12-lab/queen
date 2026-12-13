@@ -114,7 +114,7 @@ export function newBlock(type, unit, ftp) {
     case 'intervals': return { type, repeat: 5, onDuration: 180, onPower: p(110), offDuration: 180, offPower: p(55) };
     case 'ramp': return { type, duration: 600, from: p(45), to: p(70) };
     case 'free': return { type, duration: 600 };
-    case 'range': return { type, duration: 1200, min: p(55), max: p(75), start: p(55) };
+    case 'range': return { type, duration: 1200, min: p(55), max: p(75), start: p(65), fixed: true };
     default: return { type: 'steady', duration: 1200, power: p(70) };
   }
 }
